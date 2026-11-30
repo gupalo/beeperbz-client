@@ -12,6 +12,7 @@ use ReflectionClass;
 use Symfony\Component\HttpClient\Exception\InvalidArgumentException as HttpClientInvalidArgument;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface as HttpClientException;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 
 class HttpTransport
 {
@@ -26,6 +27,16 @@ class HttpTransport
      * @param array<string, mixed> $options Symfony request options (body/json)
      */
     public function post(#[\SensitiveParameter] string $token, array $options): void
+    {
+        $this->start($token, $options)->wait();
+    }
+
+    /**
+     * Issues the request and returns at once, without reading the status.
+     *
+     * @param array<string, mixed> $options Symfony request options (body/json)
+     */
+    public function start(#[\SensitiveParameter] string $token, array $options): PendingSend
     {
         if ($token === '' || $token === '.' || $token === '..') {
             throw new InvalidArgumentException('Beeperbz token is empty or a dot segment');
@@ -42,9 +53,21 @@ class HttpTransport
 
         try {
             $response = $this->httpClient->request('POST', $url, array_merge($options, ['max_redirects' => 0]));
-            $status = $response->getStatusCode();
         } catch (HttpClientInvalidArgument $e) {
             // Unusable base URL or request payload (e.g. malformed UTF-8 or NAN in JSON); a caller bug, not a transport failure.
+            throw new InvalidArgumentException($this->redact($e->getMessage(), $token));
+        }
+
+        return new PendingSend(function () use ($response, $token, $logUrl): void {
+            $this->finish($response, $token, $logUrl);
+        });
+    }
+
+    private function finish(ResponseInterface $response, #[\SensitiveParameter] string $token, string $logUrl): void
+    {
+        try {
+            $status = $response->getStatusCode();
+        } catch (HttpClientInvalidArgument $e) {
             throw new InvalidArgumentException($this->redact($e->getMessage(), $token));
         } catch (HttpClientException $e) {
             $message = sprintf('%s: %s', (new ReflectionClass($e))->getShortName(), $this->redact($e->getMessage(), $token));

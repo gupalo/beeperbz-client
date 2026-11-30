@@ -46,6 +46,27 @@ final class BeeperbzClientTest extends TestCase
         self::assertSame(BeeperbzClient::DEFAULT_TIMEOUT, $options['timeout']);
     }
 
+    public function testAsyncMethodsSendSamePayloadsAsSync(): void
+    {
+        $message = Message::create()->header('Hi');
+        $pairs = [
+            [fn (BeeperbzClient $c) => $c->send(self::TOKEN, 'hi'), fn (BeeperbzClient $c) => $c->sendAsync(self::TOKEN, 'hi')->wait()],
+            [fn (BeeperbzClient $c) => $c->sendRich(self::TOKEN, '*x*', InlineSyntax::Markdown), fn (BeeperbzClient $c) => $c->sendRichAsync(self::TOKEN, '*x*', InlineSyntax::Markdown)->wait()],
+            [fn (BeeperbzClient $c) => $c->sendMessage(self::TOKEN, $message), fn (BeeperbzClient $c) => $c->sendMessageAsync(self::TOKEN, $message)->wait()],
+        ];
+
+        foreach ($pairs as [$sync, $async]) {
+            $syncSeen = [];
+            $asyncSeen = [];
+            $sync($this->client($syncSeen));
+            $async($this->client($asyncSeen));
+
+            self::assertSame($syncSeen['method'], $asyncSeen['method']);
+            self::assertSame($syncSeen['url'], $asyncSeen['url']);
+            self::assertSame($this->body($syncSeen), $this->body($asyncSeen));
+        }
+    }
+
     public function testSendPostsFormText(): void
     {
         $seen = [];
@@ -138,5 +159,13 @@ final class BeeperbzClientTest extends TestCase
         }
 
         return '';
+    }
+
+    /** @param array<string, mixed> $seen */
+    private function body(array $seen): string
+    {
+        $body = $seen['options']['body'];
+
+        return is_string($body) ? $body : (string) json_encode($body);
     }
 }

@@ -33,20 +33,38 @@ final class BeeperbzClient implements BeeperbzClientInterface
 
     public function send(#[\SensitiveParameter] string $token, string $text): void
     {
-        $this->transport->post($token, ['body' => ['text' => $text]]);
+        $this->sendAsync($token, $text)->wait();
     }
 
     public function sendRich(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): void
     {
-        $this->transport->post($token, ['body' => [
+        $this->sendRichAsync($token, $markup, $inline)->wait();
+    }
+
+    public function sendMessage(#[\SensitiveParameter] string $token, Message $message): void
+    {
+        $this->sendMessageAsync($token, $message)->wait();
+    }
+
+    /**
+     * Starts a plain-text send and returns at once; call wait() on the result to read the outcome.
+     */
+    public function sendAsync(#[\SensitiveParameter] string $token, string $text): PendingSend
+    {
+        return $this->transport->start($token, ['body' => ['text' => $text]]);
+    }
+
+    public function sendRichAsync(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): PendingSend
+    {
+        return $this->transport->start($token, ['body' => [
             'text' => $markup,
             'format' => 'rich',
             'inline' => $inline->value,
         ]]);
     }
 
-    public function sendMessage(#[\SensitiveParameter] string $token, Message $message): void
+    public function sendMessageAsync(#[\SensitiveParameter] string $token, Message $message): PendingSend
     {
-        $this->transport->post($token, ['json' => $message->toArray()]);
+        return $this->transport->start($token, ['json' => $message->toArray()]);
     }
 }
