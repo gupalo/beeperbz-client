@@ -64,9 +64,10 @@ final class BeeperbzHandlerTest extends TestCase
 
         $handler->flush();
 
-        self::assertCount(1, $this->client->getSent());
-        self::assertSame('sendMessage', $this->client->getSent()[0]->method);
-        self::assertSame(self::TOKEN, $this->client->getSent()[0]->token);
+        $sent = $this->client->getSent();
+        self::assertCount(1, $sent);
+        self::assertSame('sendMessage', $sent[0]->method);
+        self::assertSame(self::TOKEN, $sent[0]->token);
     }
 
     public function testCloseAndResetFlush(): void
