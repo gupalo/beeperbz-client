@@ -102,7 +102,7 @@ Use `->inline(InlineSyntax::Mrkdwn)` to switch inline syntax.
 | `Exception\RateLimitedException`       | HTTP 429 (server per-token rate limit)                     |
 | `Exception\TransportException`         | network errors and any non-2xx response, including 3xx     |
 | `Exception\BeeperbzException`          | base class of both (extends `\RuntimeException`)           |
-| `\InvalidArgumentException`            | unusable token: `''`, `.` or `..`                          |
+| `\InvalidArgumentException`            | unusable token (`''`, `.`, `..`), invalid base URL, or a payload the HTTP client rejects (e.g. NAN or malformed UTF-8 in JSON) |
 
 `RateLimitedException` extends `TransportException`. Redirects are never followed.
 
@@ -153,9 +153,19 @@ Pass any PSR-3 logger as the third `HttpTransport` argument.
 - `debug`: redacted URL, request options (including the message body) and response status
 - `error`: redacted URL plus status or error message
 
-The token is never logged: it is replaced with `***` (raw and URL-encoded) in every record and
-exception message. Message bodies appear only at `debug`, so do not enable it in production if
-messages are sensitive.
+`HttpTransport` never writes the token: it is replaced with `***` (raw and URL-encoded) in every
+record it logs and in every exception message. Message bodies appear only at `debug`, so do not
+enable it in production if messages are sensitive.
+
+This covers only records written by `HttpTransport`. The token is part of the request URL
+(`/bz/{token}`), and Symfony's own HTTP clients log it when they have a logger: `CurlHttpClient` and
+`NativeHttpClient` write `Request: "POST https://.../bz/<token>"` at `info`, and
+`RetryableHttpClient` writes `Try #n ...` records. In Symfony applications the autowired client has
+a logger and logs to the `http_client` channel. To keep the token out of logs:
+
+- pass a client without a logger (`HttpClient::create()`), or
+- exclude the `http_client` channel from your Monolog handlers, and
+- do not give `RetryableHttpClient` a logger.
 
 ## Caveats
 
