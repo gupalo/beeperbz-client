@@ -60,7 +60,7 @@ final class BeeperbzHandlerTest extends TestCase
         $handler->handle($this->record(Level::Error, 'one'));
         $handler->handle($this->record(Level::Error, 'two'));
 
-        self::assertSame([], $this->client->getSent());
+        self::assertCount(0, $this->client->getSent());
 
         $handler->flush();
 
@@ -74,7 +74,7 @@ final class BeeperbzHandlerTest extends TestCase
     {
         $handler = $this->handler();
         $handler->flush();
-        self::assertSame([], $this->client->getSent());
+        self::assertCount(0, $this->client->getSent());
 
         $handler->handle($this->record(Level::Error, 'one'));
         $handler->close();
@@ -94,7 +94,7 @@ final class BeeperbzHandlerTest extends TestCase
         $handler = $this->handler();
         self::assertFalse($handler->handle($this->record(Level::Warning, 'minor')));
         $handler->flush();
-        self::assertSame([], $this->client->getSent());
+        self::assertCount(0, $this->client->getSent());
 
         self::assertFalse($handler->handle($this->record(Level::Error, 'bubbles')));
         self::assertTrue($this->handler(bubble: false)->handle($this->record(Level::Error, 'stops')));
