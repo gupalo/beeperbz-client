@@ -6,6 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.4] - 2026-11-30
+
+### Added
+- `Markup::escape()`: backslash-escapes all 32 ASCII punctuation characters so untrusted text shows as
+  written in rich markup and `Message` texts (`InlineSyntax::Markdown`). Needs a beeperbz server with
+  escape support.
+
 ## [1.3] - 2026-11-30
 
 ### Added

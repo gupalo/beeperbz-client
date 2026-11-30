@@ -78,6 +78,25 @@ Inline text uses standard Markdown (`**b**`, `*i*`, `~~s~~`, `` `c` ``, `[t](url
 The server only turns http(s) URLs without whitespace or control characters into buttons and images;
 anything else is shown as `Label: url` text.
 
+### Escaping user text
+
+Text you embed in markup is parsed as markup: a `*` in a user name becomes formatting, a line starting
+with `# ` becomes a header. Pass untrusted text through `Markup::escape()` to show it as written:
+
+```php
+use Gupalo\BeeperbzClient\Markup;
+use Gupalo\BeeperbzClient\Message;
+
+$client->sendRich($token, "# Deploy finished\nBy:: " . Markup::escape($user) . "\n" . Markup::escape($commitMessage));
+
+$client->sendMessage($token, Message::create()->section('Comment: ' . Markup::escape($comment)));
+```
+
+It backslash-escapes every ASCII punctuation character (``!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~``), the
+exact set the server unescapes (needs a beeperbz server with escape support). Escape each piece once,
+and only with the default `InlineSyntax::Markdown`: with `InlineSyntax::Mrkdwn`, and inside code spans
+or fenced code, backslashes are shown as written.
+
 ### JSON message builder
 
 `Message` is an immutable fluent builder that serialises to the server's JSON block schema:
