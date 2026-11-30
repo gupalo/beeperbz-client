@@ -158,8 +158,9 @@ try {
 ```
 
 `flush()` always attempts every queued send, then throws one `DeferredSendException` (a
-`BeeperbzException`). `count($deferred)` is the number of queued sends. `reset()` does the same as
-`flush()`, under the name long-running runtimes call between jobs. The sends overlap, so they can
+`BeeperbzException`). `count($deferred)` is the number of queued sends. `reset()` flushes too, for
+long-running runtimes between jobs, but never throws: it swallows `DeferredSendException`, whose
+failures the transport has already logged. The sends overlap, so they can
 reach the chat out of order; send directly with `BeeperbzClient` where order matters.
 
 The deferred client has no logger. Its destructor flushes what is left and swallows
@@ -225,9 +226,11 @@ final readonly class FlushBeeperbzOnConsoleTerminate
 
 `kernel.terminate` and `console.terminate` do not fire per message in a long-running worker
 (`messenger:consume`, RoadRunner or FrankenPHP worker mode), so the queue would only go out when the
-worker stops. Flush after every Messenger message:
+worker stops. Flush after every Messenger message. Messenger dispatches these events outside its
+handler error handling, so a listener that throws would stop `messenger:consume`; catch the failure:
 
 ```php
+use Gupalo\BeeperbzClient\Exception\DeferredSendException;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
@@ -242,13 +245,18 @@ final readonly class FlushBeeperbzAfterMessage
     #[AsEventListener(WorkerMessageFailedEvent::class)]
     public function onMessage(): void
     {
-        $this->beeperbz->flush();
+        try {
+            $this->beeperbz->flush();
+        } catch (DeferredSendException) {
+            // already logged by the transport
+        }
     }
 }
 ```
 
 Or tag the service with `kernel.reset` and Symfony's services resetter calls `reset()` (which
-flushes) between messages and, in worker mode, between requests:
+flushes) between messages and, in worker mode, between requests. `reset()` never throws, so the tag
+is safe: a beeperbz outage cannot stop the worker.
 
 ```yaml
 services:

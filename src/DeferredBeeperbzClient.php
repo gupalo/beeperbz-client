@@ -11,9 +11,9 @@ use Throwable;
 
 /**
  * Queues sends and fires them together on flush(). With a BeeperbzClient inside, the requests
- * overlap, so they may reach the chat out of order. Call flush() (or reset()) explicitly, e.g. on
- * kernel.terminate or after each worker message; the destructor flushes what is left and swallows
- * failures, which the transport has already logged.
+ * overlap, so they may reach the chat out of order. Call flush() (or reset(), which never throws)
+ * explicitly, e.g. on kernel.terminate or after each worker message; the destructor flushes what is
+ * left and swallows failures, which the transport has already logged.
  */
 final class DeferredBeeperbzClient implements BeeperbzClientInterface, Countable
 {
@@ -97,14 +97,18 @@ final class DeferredBeeperbzClient implements BeeperbzClientInterface, Countable
     }
 
     /**
-     * Same as flush(), under the name long-running runtimes use between jobs (e.g. Symfony's
-     * kernel.reset tag, called by the services resetter after each Messenger message).
-     *
-     * @throws DeferredSendException if any send failed
+     * Flushes, for long-running runtimes between jobs (e.g. Symfony's kernel.reset tag, called by the
+     * services resetter after each Messenger message). Unlike flush() it never throws: it swallows
+     * DeferredSendException, because the resetter runs outside the worker's error handling and a
+     * beeperbz outage must not stop the worker. Each failure was already logged by the transport.
      */
     public function reset(): void
     {
-        $this->flush();
+        try {
+            $this->flush();
+        } catch (DeferredSendException) {
+            // Already logged by the transport; a failed alert must not stop the worker.
+        }
     }
 
     public function count(): int

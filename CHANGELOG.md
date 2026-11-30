@@ -14,9 +14,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   is destroyed.
   Argument errors are thrown by the `…Async()` call, not by `wait()`. A discarded handle waits at once
   in its destructor; there is no fire-and-forget.
-- `DeferredBeeperbzClient`: queues sends and fires them together on `flush()` (or `reset()`, for
-  `kernel.reset`), which throws `Exception\DeferredSendException` (see `getFailures()`) after
-  attempting every send. Concurrent sends may reach the chat out of order.
+- `DeferredBeeperbzClient`: queues sends and fires them together on `flush()`, which throws
+  `Exception\DeferredSendException` (see `getFailures()`) after attempting every send. `reset()`
+  (for `kernel.reset`) flushes the same way but never throws; the transport has already logged
+  each failure. Concurrent sends may reach the chat out of order.
 - `Monolog\BeeperbzHandler`: buffers records (default level `Error`, at most 10 per message) and sends
   one message per flush, close or reset. PSR-3 placeholders are interpolated, invalid UTF-8 is
   scrubbed and record lines are capped at 500 characters. Send failures are swallowed. Monolog stays

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Gupalo\BeeperbzClient;
 
+/**
+ * Implementations should mark `$token` with `#[\SensitiveParameter]` so it never shows up in stack traces.
+ */
 interface BeeperbzClientInterface
 {
     /**

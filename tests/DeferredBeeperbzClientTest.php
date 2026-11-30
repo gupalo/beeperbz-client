@@ -266,13 +266,15 @@ final class DeferredBeeperbzClientTest extends TestCase
         self::assertCount(0, $deferred);
     }
 
-    public function testResetThrowsLikeFlush(): void
+    public function testResetSwallowsFailures(): void
     {
         $deferred = new DeferredBeeperbzClient($this->client([new MockResponse('', ['http_code' => 500])]));
         $deferred->send(self::TOKEN, 'x');
 
-        $this->expectException(DeferredSendException::class);
         $deferred->reset();
+
+        self::assertSame(1, $this->calls);
+        self::assertCount(0, $deferred);
     }
 
     public function testDebugAndSerializeNeverExposeToken(): void
