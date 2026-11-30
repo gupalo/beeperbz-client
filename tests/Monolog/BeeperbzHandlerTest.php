@@ -177,6 +177,72 @@ final class BeeperbzHandlerTest extends TestCase
         self::assertStringStartsWith('ERROR: é', $header);
     }
 
+    public function testPsrPlaceholdersAreInterpolated(): void
+    {
+        $handler = $this->handler();
+        $handler->handle($this->record(Level::Error, 'Error {class}', context: ['class' => 'Foo']));
+        $handler->flush();
+
+        self::assertSame('ERROR: Error Foo', $this->blocks('header')[0]['text']);
+        $text = $this->blocks('section')[0]['text'];
+        self::assertIsString($text);
+        self::assertStringContainsString('ERROR Error Foo', $text);
+    }
+
+    public function testThrowingPlaceholderValueKeepsRawMessage(): void
+    {
+        $bad = new class () implements \Stringable {
+            public function __toString(): string
+            {
+                throw new \RuntimeException('no');
+            }
+        };
+        $handler = $this->handler();
+        $handler->handle($this->record(Level::Error, 'Error {obj}', context: ['obj' => $bad]));
+        $handler->flush();
+
+        self::assertSame('ERROR: Error {obj}', $this->blocks('header')[0]['text']);
+    }
+
+    public function testInvalidUtf8StillSendsEncodableMessage(): void
+    {
+        $handler = new BeeperbzHandler($this->client, self::TOKEN, title: "Alerts \xff");
+        $handler->handle($this->record(Level::Error, "bad \xff byte", channel: "ch\xff", context: ['exception' => new \RuntimeException("oops \xff")]));
+        $handler->flush();
+        $untitled = $this->handler();
+        $untitled->handle($this->record(Level::Error, "bad \xff byte"));
+        $untitled->flush();
+
+        self::assertCount(2, $this->client->getSent());
+        foreach ([0, 1] as $i) {
+            $json = json_encode($this->sentArray($i), JSON_THROW_ON_ERROR);
+            self::assertStringContainsString('bad ', $json);
+        }
+        self::assertStringStartsWith('Alerts ', (string) $this->sentArray(0)['text']);
+        self::assertStringStartsWith('ERROR: bad ', (string) $this->sentArray(1)['text']);
+    }
+
+    public function testLongRecordLinesAreCapped(): void
+    {
+        $handler = $this->handler();
+        for ($i = 0; $i < 10; ++$i) {
+            $handler->handle($this->record(Level::Error, str_repeat('ж', 5000), context: ['exception' => new \RuntimeException(str_repeat('x', 5000))]));
+        }
+        $handler->flush();
+
+        $text = $this->blocks('section')[0]['text'];
+        self::assertIsString($text);
+        self::assertStringStartsWith("```\n", $text);
+        self::assertStringEndsWith("\n```", $text);
+        $lines = explode("\n", substr($text, 4, -4));
+        self::assertCount(20, $lines);
+        foreach ($lines as $line) {
+            self::assertLessThanOrEqual(500, mb_strlen($line));
+            self::assertStringEndsWith('…', $line);
+        }
+        self::assertTrue(mb_check_encoding($text, 'UTF-8'));
+    }
+
     public function testThrowingClientIsSwallowed(): void
     {
         $client = new CallbackClient(static function (): void {
@@ -215,6 +281,23 @@ final class BeeperbzHandlerTest extends TestCase
 
         $this->expectException(\LogicException::class);
         serialize($handler);
+    }
+
+    public function testRawViewsNeverExposeToken(): void
+    {
+        $handler = $this->handler();
+        $handler->handle($this->record(Level::Error, 'x'));
+
+        ob_start();
+        var_dump((array) $handler);
+        $outputs = [
+            'var_dump array cast' => (string) ob_get_clean(),
+            'print_r array cast' => print_r((array) $handler, true),
+            'var_export' => var_export($handler, true),
+        ];
+        foreach ($outputs as $name => $out) {
+            self::assertStringNotContainsString(self::TOKEN, $out, $name);
+        }
     }
 
     public function testUnserializeThrows(): void

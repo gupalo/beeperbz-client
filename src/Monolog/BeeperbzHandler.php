@@ -9,30 +9,38 @@ use Gupalo\BeeperbzClient\Message;
 use Monolog\Handler\AbstractHandler;
 use Monolog\Level;
 use Monolog\LogRecord;
+use Monolog\Processor\PsrLogMessageProcessor;
 
 /**
  * Buffers records at or above a level and sends them as one summary message on flush(), close()
- * or reset(). Send failures are swallowed: an alert must never break (or log into) the app.
+ * or reset(). PSR-3 {placeholders} are interpolated, invalid UTF-8 is scrubbed and each record line
+ * is capped. Send failures are swallowed: an alert must never break (or log into) the app.
  */
 final class BeeperbzHandler extends AbstractHandler
 {
     private const HEADER_MAX = 150;
+    private const LINE_MAX = 500;
 
     /** @var list<LogRecord> */
     private array $buffer = [];
     private int $total = 0;
     private bool $sending = false;
     private readonly int $maxRecords;
+    /** Wrapped so var_export(), (array) casts and dumpers never show it; unwrapped only at send time. */
+    private readonly \SensitiveParameterValue $token;
+    private readonly PsrLogMessageProcessor $interpolator;
 
     public function __construct(
         private readonly BeeperbzClientInterface $client,
-        #[\SensitiveParameter] private readonly string $token,
+        #[\SensitiveParameter] string $token,
         int|string|Level $level = Level::Error,
         bool $bubble = true,
         int $maxRecords = 10,
         private readonly ?string $title = null,
     ) {
         parent::__construct($level, $bubble);
+        $this->token = new \SensitiveParameterValue($token);
+        $this->interpolator = new PsrLogMessageProcessor();
         $this->maxRecords = max(1, $maxRecords);
     }
 
@@ -48,6 +56,11 @@ final class BeeperbzHandler extends AbstractHandler
 
         ++$this->total;
         if (count($this->buffer) < $this->maxRecords) {
+            try {
+                $record = ($this->interpolator)($record);
+            } catch (\Throwable) {
+                // A context value whose __toString() throws: keep the raw message rather than break the app.
+            }
             $this->buffer[] = $record;
         }
 
@@ -67,7 +80,9 @@ final class BeeperbzHandler extends AbstractHandler
 
         $this->sending = true;
         try {
-            $this->client->sendMessage($this->token, $this->buildMessage($records, $total));
+            /** @var string $token */
+            $token = $this->token->getValue();
+            $this->client->sendMessage($token, $this->buildMessage($records, $total));
         } catch (\Throwable) {
             // Swallowed on purpose: no rethrow, and no logging that could feed back into this handler.
         } finally {
@@ -114,15 +129,15 @@ final class BeeperbzHandler extends AbstractHandler
         }
         $levelName = strtoupper($highest->getName());
 
-        $header = $this->title ?? sprintf('%s: %s', $levelName, $records[0]->message);
-        $header = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $header)), 0, self::HEADER_MAX);
+        $header = $this->title !== null ? self::clean($this->title) : sprintf('%s: %s', $levelName, self::clean($records[0]->message));
+        $header = mb_substr(trim(preg_replace('/\s+/u', ' ', $header) ?? $header), 0, self::HEADER_MAX);
 
         $lines = [];
         foreach ($records as $record) {
-            $lines[] = sprintf('%s %s %s', $record->datetime->format('H:i:s'), strtoupper($record->level->getName()), $record->message);
+            $lines[] = self::cap(sprintf('%s %s %s', $record->datetime->format('H:i:s'), strtoupper($record->level->getName()), self::clean($record->message)));
             $exception = $record->context['exception'] ?? null;
             if ($exception instanceof \Throwable) {
-                $lines[] = $exception::class . ': ' . $exception->getMessage();
+                $lines[] = self::cap(self::clean($exception::class . ': ' . $exception->getMessage()));
             }
         }
         // The server has no escape syntax; a fenced block is kept verbatim, so only the fence needs guarding.
@@ -130,7 +145,7 @@ final class BeeperbzHandler extends AbstractHandler
 
         $message = Message::create()
             ->header($header)
-            ->fields(['Channel' => $records[0]->channel, 'Level' => $levelName, 'Records' => $total])
+            ->fields(['Channel' => self::clean($records[0]->channel), 'Level' => $levelName, 'Records' => $total])
             ->section("```\n" . $body . "\n```");
 
         if ($total > count($records)) {
@@ -138,5 +153,17 @@ final class BeeperbzHandler extends AbstractHandler
         }
 
         return $message->fallbackText($header);
+    }
+
+    /** Replaces invalid UTF-8, which would make preg_replace() fail and the JSON payload unencodable. */
+    private static function clean(string $s): string
+    {
+        return mb_scrub($s, 'UTF-8');
+    }
+
+    /** Caps one record entry so a few huge records cannot push the message past server limits. */
+    private static function cap(string $s): string
+    {
+        return mb_strlen($s) > self::LINE_MAX ? mb_substr($s, 0, self::LINE_MAX - 1) . '…' : $s;
     }
 }
