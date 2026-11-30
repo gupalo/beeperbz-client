@@ -8,7 +8,7 @@
 
 **Tech Stack:** PHP ≥8.4, symfony/http-client (`HttpClientInterface`, `MockHttpClient` in tests), psr/log, PHPUnit 13, PHPStan 2 level 8.
 
-**Spec:** `.claude/superpowers/specs/2026-11-30-beeperbz-client-design.md` (read it first). Server reference: `git -C ~/www/gupalo/beeperbz show origin/worktree-rich-slack-msg:doc/rich-messages.md`.
+**Spec:** `.claude/superpowers/specs/2026-11-30-beeperbz-client-design.md` (read it first). Server reference: `doc/rich-messages.md` in the beeperbz server repository.
 
 ## Global Constraints
 

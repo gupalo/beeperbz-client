@@ -6,6 +6,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [0.1] - 2026-11-30
+
 ### Added
 - `BeeperbzClient` with three send styles: `send()` (plain text), `sendRich()` (rich markup,
   `format=rich`) and `sendMessage()` (structured JSON blocks).
