@@ -14,4 +14,5 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `HttpTransport` with typed errors: `RateLimitedException` (HTTP 429), `TransportException`
   (network errors and any non-2xx), base `BeeperbzException`.
 - Token redaction (raw and URL-encoded) in every log record and exception message; redirects are
-  never followed.
+  never followed. Token parameters are `#[\SensitiveParameter]`, so stack traces do not
+  contain the token. Invalid base URLs and unencodable payloads throw `\InvalidArgumentException`.

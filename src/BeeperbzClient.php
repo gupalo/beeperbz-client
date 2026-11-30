@@ -10,12 +10,12 @@ final class BeeperbzClient implements BeeperbzClientInterface
     {
     }
 
-    public function send(string $token, string $text): void
+    public function send(#[\SensitiveParameter] string $token, string $text): void
     {
         $this->transport->post($token, ['body' => ['text' => $text]]);
     }
 
-    public function sendRich(string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): void
+    public function sendRich(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): void
     {
         $this->transport->post($token, ['body' => [
             'text' => $markup,
@@ -24,7 +24,7 @@ final class BeeperbzClient implements BeeperbzClientInterface
         ]]);
     }
 
-    public function sendMessage(string $token, Message $message): void
+    public function sendMessage(#[\SensitiveParameter] string $token, Message $message): void
     {
         $this->transport->post($token, ['json' => $message->toArray()]);
     }

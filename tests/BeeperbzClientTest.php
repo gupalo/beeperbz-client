@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gupalo\BeeperbzClient\Tests;
 
 use Gupalo\BeeperbzClient\BeeperbzClient;
+use Gupalo\BeeperbzClient\Exception\TransportException;
 use Gupalo\BeeperbzClient\HttpTransport;
 use Gupalo\BeeperbzClient\InlineSyntax;
 use Gupalo\BeeperbzClient\Message;
@@ -54,6 +55,25 @@ final class BeeperbzClientTest extends TestCase
         $this->client($seen)->send(self::TOKEN, $text);
 
         self::assertSame($text, $this->form($seen)['text']);
+    }
+
+    public function testTokenIsAbsentFromStackTraceArguments(): void
+    {
+        $previous = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $http = new MockHttpClient(new MockResponse('', ['http_code' => 500]));
+            $client = new BeeperbzClient(new HttpTransport($http, 'https://beeperbz.example.com'));
+
+            try {
+                $client->send('tSECRET123', 'hello');
+                self::fail('Expected exception');
+            } catch (TransportException $e) {
+                self::assertStringNotContainsString('tSECRET123', $e->getTraceAsString());
+                self::assertStringNotContainsString('tSECRET123', (string) $e);
+            }
+        } finally {
+            ini_set('zend.exception_ignore_args', $previous === false ? '' : $previous);
+        }
     }
 
     /** @param array<string, mixed> $seen */

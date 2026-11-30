@@ -121,6 +121,33 @@ final class HttpTransportTest extends TestCase
         }
     }
 
+    public function testInvalidBaseUrlIsAnInvalidArgumentWithoutToken(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport($this->client(new MockResponse('ok'), $seen), 'https://');
+
+        try {
+            $transport->post('tSECRET123', []);
+            self::fail('Expected exception');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringNotContainsString('tSECRET123', $e->getMessage());
+            self::assertNull($e->getPrevious());
+        }
+    }
+
+    public function testNanInJsonIsAnInvalidArgumentWithoutToken(): void
+    {
+        $transport = new HttpTransport(new MockHttpClient(new MockResponse('ok')), self::BASE);
+
+        try {
+            $transport->post('tSECRET123', ['json' => ['value' => NAN]]);
+            self::fail('Expected exception');
+        } catch (\InvalidArgumentException $e) {
+            self::assertStringNotContainsString('tSECRET123', $e->getMessage());
+            self::assertNull($e->getPrevious());
+        }
+    }
+
     public function testRedirectIsNotFollowedAndIsAnError(): void
     {
         $seen = [];
