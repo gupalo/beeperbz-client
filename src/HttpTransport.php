@@ -6,7 +6,9 @@ namespace Gupalo\BeeperbzClient;
 
 use Gupalo\BeeperbzClient\Exception\RateLimitedException;
 use Gupalo\BeeperbzClient\Exception\TransportException;
+use InvalidArgumentException;
 use Psr\Log\LoggerInterface;
+use ReflectionClass;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface as HttpClientException;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 
@@ -24,6 +26,10 @@ class HttpTransport
      */
     public function post(string $token, array $options): void
     {
+        if ($token === '' || $token === '.' || $token === '..') {
+            throw new InvalidArgumentException('Beeperbz token is empty or a dot segment');
+        }
+
         $url = rtrim($this->baseUrl, '/') . '/bz/' . rawurlencode($token);
         $logUrl = $this->redact($url, $token);
 
@@ -34,19 +40,19 @@ class HttpTransport
         ]);
 
         try {
-            $response = $this->httpClient->request('POST', $url, $options);
+            $response = $this->httpClient->request('POST', $url, array_merge($options, ['max_redirects' => 0]));
             $status = $response->getStatusCode();
         } catch (HttpClientException $e) {
-            $message = $this->redact($e->getMessage(), $token);
+            $message = sprintf('%s: %s', (new ReflectionClass($e))->getShortName(), $this->redact($e->getMessage(), $token));
             $this->logger?->error('Beeperbz transport error', [
                 'method' => 'POST',
                 'url' => $logUrl,
                 'error' => $message,
             ]);
-            throw new TransportException($message, 0, $e);
+            throw new TransportException($message);
         }
 
-        if ($status >= 400) {
+        if ($status < 200 || $status >= 300) {
             $this->logger?->error('Beeperbz error response', [
                 'method' => 'POST',
                 'url' => $logUrl,

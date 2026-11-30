@@ -117,7 +117,45 @@ final class HttpTransportTest extends TestCase
             self::assertStringNotContainsString(self::WEIRD_TOKEN, $e->getMessage());
             self::assertStringNotContainsString('a%2Fb%3Fc%23d', $e->getMessage());
             self::assertStringContainsString('***', $e->getMessage());
+            self::assertNull($e->getPrevious());
         }
+    }
+
+    public function testRedirectIsNotFollowedAndIsAnError(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport(
+            $this->client(new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: https://evil.example.com/']]), $seen),
+            self::BASE,
+        );
+
+        try {
+            $transport->post(self::TOKEN, ['max_redirects' => 5]);
+            self::fail('Expected exception');
+        } catch (TransportException $e) {
+            self::assertStringContainsString('302', $e->getMessage());
+        }
+        self::assertSame(0, $seen['options']['max_redirects']);
+    }
+
+    #[DataProvider('badTokenProvider')]
+    public function testUnusableTokenIsRejected(string $token): void
+    {
+        $seen = [];
+        $transport = new HttpTransport($this->client(new MockResponse('ok'), $seen), self::BASE);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $transport->post($token, []);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function badTokenProvider(): iterable
+    {
+        yield 'empty' => [''];
+        yield 'dot' => ['.'];
+        yield 'dotdot' => ['..'];
     }
 
     #[DataProvider('scenarioProvider')]
@@ -186,8 +224,8 @@ final class HttpTransportTest extends TestCase
      */
     private function client(MockResponse $response, array &$seen): MockHttpClient
     {
-        return new MockHttpClient(function (string $method, string $url) use ($response, &$seen): MockResponse {
-            $seen = ['method' => $method, 'url' => $url];
+        return new MockHttpClient(function (string $method, string $url, array $options) use ($response, &$seen): MockResponse {
+            $seen = ['method' => $method, 'url' => $url, 'options' => $options];
 
             return $response;
         });
