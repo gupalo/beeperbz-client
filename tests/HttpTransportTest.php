@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gupalo\BeeperbzClient\Tests;
+
+use Gupalo\BeeperbzClient\Exception\RateLimitedException;
+use Gupalo\BeeperbzClient\Exception\TransportException;
+use Gupalo\BeeperbzClient\HttpTransport;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+final class HttpTransportTest extends TestCase
+{
+    private const BASE = 'https://beeperbz.example.com';
+    private const TOKEN = 'tXXXXXXXXX';
+    private const WEIRD_TOKEN = 'a/b?c#d';
+
+    public function testPostsToTokenPath(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport($this->client(new MockResponse('ok'), $seen), self::BASE);
+
+        $transport->post(self::TOKEN, ['body' => ['text' => 'hi']]);
+
+        self::assertSame('POST', $seen['method']);
+        self::assertSame('https://beeperbz.example.com/bz/tXXXXXXXXX', $seen['url']);
+    }
+
+    public function testBaseUrlWithPrefixAndTrailingSlash(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport($this->client(new MockResponse('ok'), $seen), 'https://beeperbz.example.com/prefix/');
+
+        $transport->post(self::TOKEN, []);
+
+        self::assertSame('https://beeperbz.example.com/prefix/bz/tXXXXXXXXX', $seen['url']);
+    }
+
+    public function testTokenIsRawUrlEncoded(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport($this->client(new MockResponse('ok'), $seen), self::BASE);
+
+        $transport->post(self::WEIRD_TOKEN, []);
+
+        self::assertStringEndsWith('/bz/a%2Fb%3Fc%23d', $seen['url']);
+    }
+
+    #[DataProvider('successProvider')]
+    public function testAnyTwoXxIsAccepted(int $status, string $body): void
+    {
+        $seen = [];
+        $transport = new HttpTransport(
+            $this->client(new MockResponse($body, ['http_code' => $status]), $seen),
+            self::BASE,
+        );
+
+        $transport->post(self::TOKEN, []);
+
+        $this->addToAssertionCount(1);
+    }
+
+    /**
+     * @return iterable<string, array{int, string}>
+     */
+    public static function successProvider(): iterable
+    {
+        yield '200 ok' => [200, 'ok'];
+        yield '200 empty' => [200, ''];
+        yield '202 queued' => [202, 'queued'];
+    }
+
+    public function testRateLimitedMapsTo429(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport(
+            $this->client(new MockResponse('', ['http_code' => 429]), $seen),
+            self::BASE,
+        );
+
+        $this->expectException(RateLimitedException::class);
+        $transport->post(self::TOKEN, []);
+    }
+
+    public function testServerErrorMapsToTransportException(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport(
+            $this->client(new MockResponse('', ['http_code' => 500]), $seen),
+            self::BASE,
+        );
+
+        try {
+            $transport->post(self::TOKEN, []);
+            self::fail('Expected exception');
+        } catch (TransportException $e) {
+            self::assertNotInstanceOf(RateLimitedException::class, $e);
+            self::assertStringContainsString('500', $e->getMessage());
+        }
+    }
+
+    public function testNetworkErrorIsWrappedAndRedacted(): void
+    {
+        $seen = [];
+        $transport = new HttpTransport(
+            $this->client($this->networkError(), $seen),
+            self::BASE,
+        );
+
+        try {
+            $transport->post(self::WEIRD_TOKEN, []);
+            self::fail('Expected exception');
+        } catch (TransportException $e) {
+            self::assertStringNotContainsString(self::WEIRD_TOKEN, $e->getMessage());
+            self::assertStringNotContainsString('a%2Fb%3Fc%23d', $e->getMessage());
+            self::assertStringContainsString('***', $e->getMessage());
+        }
+    }
+
+    #[DataProvider('scenarioProvider')]
+    public function testLogsNeverContainToken(string $scenario): void
+    {
+        $response = match ($scenario) {
+            'success' => new MockResponse('ok'),
+            '429' => new MockResponse('', ['http_code' => 429]),
+            '500' => new MockResponse('', ['http_code' => 500]),
+            default => $this->networkError(),
+        };
+        $seen = [];
+        $spy = new SpyLogger();
+        $transport = new HttpTransport($this->client($response, $seen), self::BASE, $spy);
+
+        try {
+            $transport->post(self::WEIRD_TOKEN, ['body' => ['text' => 'hello']]);
+        } catch (TransportException) {
+        }
+
+        $encoded = (string) json_encode($spy->records);
+        self::assertNotSame([], $spy->records);
+        self::assertStringNotContainsString(self::WEIRD_TOKEN, $encoded);
+        self::assertStringNotContainsString('a%2Fb%3Fc%23d', $encoded);
+        self::assertStringNotContainsString('a\/b?c#d', $encoded);
+        self::assertStringNotContainsString('a%2F', $encoded);
+        self::assertStringContainsString('/bz/***', str_replace('\/', '/', $encoded));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function scenarioProvider(): iterable
+    {
+        yield 'success' => ['success'];
+        yield '429' => ['429'];
+        yield '500' => ['500'];
+        yield 'network error' => ['network'];
+    }
+
+    public function testBodyLoggedOnlyAtDebug(): void
+    {
+        $seen = [];
+        $spy = new SpyLogger();
+        $transport = new HttpTransport($this->client(new MockResponse('ok'), $seen), self::BASE, $spy);
+
+        $transport->post(self::TOKEN, ['body' => ['text' => 'secret-text']]);
+
+        $found = 0;
+        foreach ($spy->records as $record) {
+            if (str_contains((string) json_encode($record), 'secret-text')) {
+                ++$found;
+                self::assertSame('debug', $record['level']);
+            }
+        }
+        self::assertGreaterThan(0, $found);
+    }
+
+    private function networkError(): MockResponse
+    {
+        return new MockResponse('', ['error' => 'Could not resolve host for "https://beeperbz.example.com/bz/a%2Fb%3Fc%23d" a/b?c#d']);
+    }
+
+    /**
+     * @param array<string, mixed> $seen
+     */
+    private function client(MockResponse $response, array &$seen): MockHttpClient
+    {
+        return new MockHttpClient(function (string $method, string $url) use ($response, &$seen): MockResponse {
+            $seen = ['method' => $method, 'url' => $url];
+
+            return $response;
+        });
+    }
+}

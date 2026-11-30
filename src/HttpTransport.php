@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gupalo\BeeperbzClient;
+
+use Gupalo\BeeperbzClient\Exception\RateLimitedException;
+use Gupalo\BeeperbzClient\Exception\TransportException;
+use Psr\Log\LoggerInterface;
+use Symfony\Contracts\HttpClient\Exception\ExceptionInterface as HttpClientException;
+use Symfony\Contracts\HttpClient\HttpClientInterface;
+
+class HttpTransport
+{
+    public function __construct(
+        private readonly HttpClientInterface $httpClient,
+        private readonly string $baseUrl,
+        private readonly ?LoggerInterface $logger = null,
+    ) {
+    }
+
+    /**
+     * @param array<string, mixed> $options Symfony request options (body/json)
+     */
+    public function post(string $token, array $options): void
+    {
+        $url = rtrim($this->baseUrl, '/') . '/bz/' . rawurlencode($token);
+        $logUrl = $this->redact($url, $token);
+
+        $this->logger?->debug('Beeperbz request', [
+            'method' => 'POST',
+            'url' => $logUrl,
+            'options' => $this->redactDeep($options, $token),
+        ]);
+
+        try {
+            $response = $this->httpClient->request('POST', $url, $options);
+            $status = $response->getStatusCode();
+        } catch (HttpClientException $e) {
+            $message = $this->redact($e->getMessage(), $token);
+            $this->logger?->error('Beeperbz transport error', [
+                'method' => 'POST',
+                'url' => $logUrl,
+                'error' => $message,
+            ]);
+            throw new TransportException($message, 0, $e);
+        }
+
+        if ($status >= 400) {
+            $this->logger?->error('Beeperbz error response', [
+                'method' => 'POST',
+                'url' => $logUrl,
+                'status' => $status,
+            ]);
+            $this->throwException($status);
+        }
+
+        $this->logger?->debug('Beeperbz response', [
+            'method' => 'POST',
+            'url' => $logUrl,
+            'status' => $status,
+        ]);
+    }
+
+    /**
+     * Map an HTTP error status to the matching typed exception and throw it.
+     */
+    protected function throwException(int $status): never
+    {
+        if ($status === 429) {
+            throw new RateLimitedException('Beeperbz rate limit exceeded (HTTP 429)');
+        }
+
+        throw new TransportException(sprintf('Beeperbz HTTP %d', $status));
+    }
+
+    private function redact(string $s, string $token): string
+    {
+        if ($token === '') {
+            return $s;
+        }
+
+        return str_replace([rawurlencode($token), $token], '***', $s);
+    }
+
+    private function redactDeep(mixed $value, string $token): mixed
+    {
+        if (is_string($value)) {
+            return $this->redact($value, $token);
+        }
+        if (is_array($value)) {
+            return array_map(fn (mixed $v): mixed => $this->redactDeep($v, $token), $value);
+        }
+
+        return $value;
+    }
+}
