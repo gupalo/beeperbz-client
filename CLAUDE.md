@@ -1,0 +1,36 @@
+# CLAUDE.md
+
+## Project
+
+Framework-agnostic PHP client for the beeperbz server's `/bz/{token}` endpoint: plain text, rich
+markup (`format=rich`) and structured JSON block messages. Public repository on packagist.
+
+## Commands
+
+- `composer install` - install dependencies
+- `vendor/bin/phpunit` - run tests
+- `vendor/bin/phpstan analyze` - static analysis (level 8)
+- `php examples/send.php` - manual smoke test against a real server (needs `.env.local`, gitignored)
+
+## Architecture
+
+- `BeeperbzClient` (`BeeperbzClientInterface`) - `send` (plain), `sendRich` (`format=rich`), `sendMessage` (JSON); always POST
+- `HttpTransport` - builds `{baseUrl}/bz/{rawurlencode(token)}`, logs, maps errors, redacts the token
+- `Message` + `Block/*` - immutable builder; `toArray()` serialises to the server's JSON schema
+- `InlineSyntax`, `ButtonStyle` - enums for `inline` and button `style`
+- `Exception/` - `BeeperbzException` > `TransportException` > `RateLimitedException` (429)
+
+## Rules
+
+- Public repo: placeholders only (`https://beeperbz.example.com`, `tXXXXXXXXX`). No real hostnames, tokens or internal URLs, ever.
+- Token redaction invariant: the token must never appear in a log record or exception message (raw or URL-encoded). Keep the tests that assert it. No exception chaining that could carry the raw URL.
+- Redirects are never followed; only 2xx is accepted.
+- The client does not clamp or validate content; the server does.
+- Small repo: commit directly to `main`.
+
+## Code style
+
+- PHP 8.4+, `declare(strict_types=1)` in every file
+- Namespace `Gupalo\BeeperbzClient` (tests `Gupalo\BeeperbzClient\Tests`)
+- `final readonly` value objects
+- Tests use `MockHttpClient` + `MockResponse`; PHPStan level 8, PHPUnit 13

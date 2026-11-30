@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+- `BeeperbzClient` with three send styles: `send()` (plain text), `sendRich()` (rich markup,
+  `format=rich`) and `sendMessage()` (structured JSON blocks).
+- Immutable `Message` builder with `header`, `section`, `fields`, `divider`, `context`, `image` and
+  `buttons` blocks, plus `Button`, `ButtonStyle` and `InlineSyntax`.
+- `HttpTransport` with typed errors: `RateLimitedException` (HTTP 429), `TransportException`
+  (network errors and any non-2xx), base `BeeperbzException`.
+- Token redaction (raw and URL-encoded) in every log record and exception message; redirects are
+  never followed.
