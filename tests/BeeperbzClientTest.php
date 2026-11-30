@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Gupalo\BeeperbzClient\Tests;
+
+use Gupalo\BeeperbzClient\BeeperbzClient;
+use Gupalo\BeeperbzClient\HttpTransport;
+use Gupalo\BeeperbzClient\InlineSyntax;
+use Gupalo\BeeperbzClient\Message;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+final class BeeperbzClientTest extends TestCase
+{
+    private const TOKEN = 'tXXXXXXXXX';
+
+    public function testSendPostsFormText(): void
+    {
+        $seen = [];
+        $this->client($seen)->send(self::TOKEN, 'hello');
+
+        self::assertSame(['text' => 'hello'], $this->form($seen));
+        self::assertStringStartsWith('application/x-www-form-urlencoded', $this->contentType($seen));
+    }
+
+    public function testSendRichPostsFormatRich(): void
+    {
+        $seen = [];
+        $this->client($seen)->sendRich(self::TOKEN, "# Hi\nA:: b");
+
+        self::assertSame(['text' => "# Hi\nA:: b", 'format' => 'rich', 'inline' => 'markdown'], $this->form($seen));
+
+        $this->client($seen)->sendRich(self::TOKEN, "# Hi\nA:: b", InlineSyntax::Mrkdwn);
+
+        self::assertSame(['text' => "# Hi\nA:: b", 'format' => 'rich', 'inline' => 'mrkdwn'], $this->form($seen));
+    }
+
+    public function testSendMessagePostsJson(): void
+    {
+        $seen = [];
+        $message = Message::create()->header('Hi');
+        $this->client($seen)->sendMessage(self::TOKEN, $message);
+
+        self::assertStringStartsWith('application/json', $this->contentType($seen));
+        self::assertSame($message->toArray(), json_decode($seen['options']['body'], true));
+    }
+
+    public function testUnicodeTextSurvives(): void
+    {
+        $seen = [];
+        $text = 'Привіт 🚀 & <b>';
+        $this->client($seen)->send(self::TOKEN, $text);
+
+        self::assertSame($text, $this->form($seen)['text']);
+    }
+
+    /** @param array<string, mixed> $seen */
+    private function client(array &$seen): BeeperbzClient
+    {
+        $http = new MockHttpClient(function (string $method, string $url, array $options) use (&$seen): MockResponse {
+            $seen = ['method' => $method, 'url' => $url, 'options' => $options];
+
+            return new MockResponse('ok');
+        });
+
+        return new BeeperbzClient(new HttpTransport($http, 'https://beeperbz.example.com'));
+    }
+
+    /**
+     * @param array<string, mixed> $seen
+     * @return array<int|string, mixed>
+     */
+    private function form(array $seen): array
+    {
+        parse_str($seen['options']['body'], $out);
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $seen */
+    private function contentType(array $seen): string
+    {
+        foreach ($seen['options']['headers'] as $header) {
+            if (stripos($header, 'content-type:') === 0) {
+                return trim(substr($header, 13));
+            }
+        }
+
+        return '';
+    }
+}
