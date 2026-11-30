@@ -19,12 +19,21 @@ composer require gupalo/beeperbz-client
 
 ```php
 use Gupalo\BeeperbzClient\BeeperbzClient;
+
+$client = BeeperbzClient::create('https://beeperbz.example.com');
+$token = 'tXXXXXXXXX';
+```
+
+`create($baseUrl, ?$logger = null, ?$httpClient = null)` builds the transport for you. Without
+`$httpClient` it uses a Symfony client with a 15 s timeout (`BeeperbzClient::DEFAULT_TIMEOUT`), no
+retries, and no logger of its own, so Symfony never logs the token URL. Pass your own client for
+retries or other options, or wire it by hand:
+
+```php
 use Gupalo\BeeperbzClient\HttpTransport;
 use Symfony\Component\HttpClient\HttpClient;
 
-$transport = new HttpTransport(HttpClient::create(['timeout' => 15]), 'https://beeperbz.example.com');
-$client = new BeeperbzClient($transport);
-$token = 'tXXXXXXXXX';
+$client = new BeeperbzClient(new HttpTransport(HttpClient::create(['timeout' => 15]), 'https://beeperbz.example.com', $logger));
 ```
 
 There is no default base URL. Every call is a POST; the text goes in the body, never in the URL.
@@ -94,6 +103,27 @@ $client->sendMessage($token, Message::create()
 ```
 
 Use `->inline(InlineSyntax::Mrkdwn)` to switch inline syntax.
+
+## Testing your application
+
+Type-hint `BeeperbzClientInterface` and swap in a double from `Gupalo\BeeperbzClient\Testing`:
+
+- `NullBeeperbzClient` sends nothing. Also useful where notifications are switched off.
+- `InMemoryBeeperbzClient` records every call; `getSent()` returns `SentMessage` objects
+  (`method`, `token`, `text`, `inline`, `message`) in call order, and `reset()` clears them.
+
+```php
+use Gupalo\BeeperbzClient\Testing\InMemoryBeeperbzClient;
+use Gupalo\BeeperbzClient\Testing\SentMessage;
+
+$beeper = new InMemoryBeeperbzClient();
+(new DeployNotifier($beeper))->notify('api');
+
+$sent = $beeper->getSent();
+self::assertCount(1, $sent);
+self::assertSame(SentMessage::SEND_RICH, $sent[0]->method);
+self::assertStringContainsString('# Deploy finished', (string) $sent[0]->text);
+```
 
 ## Error handling
 

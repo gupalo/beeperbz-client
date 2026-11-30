@@ -15,10 +15,11 @@ markup (`format=rich`) and structured JSON block messages. Public repository on 
 
 ## Architecture
 
-- `BeeperbzClient` (`BeeperbzClientInterface`) - `send` (plain), `sendRich` (`format=rich`), `sendMessage` (JSON); always POST
+- `BeeperbzClient` (`BeeperbzClientInterface`) - `send` (plain), `sendRich` (`format=rich`), `sendMessage` (JSON); always POST. `create()` factory: 15 s timeout, no retries, no Symfony logger
 - `HttpTransport` - builds `{baseUrl}/bz/{rawurlencode(token)}`, logs, maps errors, redacts the token
 - `Message` + `Block/*` - immutable builder; `toArray()` serialises to the server's JSON schema
 - `InlineSyntax`, `ButtonStyle` - enums for `inline` and button `style`
+- `Testing/` - `NullBeeperbzClient`, `InMemoryBeeperbzClient` + `SentMessage`: shipped doubles for apps' tests
 - `Exception/` - `BeeperbzException` > `TransportException` > `RateLimitedException` (429)
 
 ## Rules

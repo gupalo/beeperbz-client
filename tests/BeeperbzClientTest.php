@@ -17,6 +17,35 @@ final class BeeperbzClientTest extends TestCase
 {
     private const TOKEN = 'tXXXXXXXXX';
 
+    public function testCreateUsesGivenHttpClientAndLogger(): void
+    {
+        $seen = [];
+        $http = new MockHttpClient(function (string $method, string $url, array $options) use (&$seen): MockResponse {
+            $seen = ['method' => $method, 'url' => $url, 'options' => $options];
+
+            return new MockResponse('ok');
+        });
+        $spy = new SpyLogger();
+
+        BeeperbzClient::create('https://beeperbz.example.com/', $spy, $http)->send(self::TOKEN, 'hello');
+
+        self::assertSame('POST', $seen['method']);
+        self::assertSame('https://beeperbz.example.com/bz/' . self::TOKEN, $seen['url']);
+        self::assertNotSame([], $spy->records);
+    }
+
+    public function testCreateBuildsDefaultClientWithTimeout(): void
+    {
+        $client = BeeperbzClient::create('https://beeperbz.example.com');
+        $transport = (new \ReflectionProperty(BeeperbzClient::class, 'transport'))->getValue($client);
+        $http = (new \ReflectionProperty(HttpTransport::class, 'httpClient'))->getValue($transport);
+        self::assertInstanceOf(\Symfony\Contracts\HttpClient\HttpClientInterface::class, $http);
+
+        $options = (new \ReflectionProperty($http, 'defaultOptions'))->getValue($http);
+        self::assertIsArray($options);
+        self::assertSame(BeeperbzClient::DEFAULT_TIMEOUT, $options['timeout']);
+    }
+
     public function testSendPostsFormText(): void
     {
         $seen = [];

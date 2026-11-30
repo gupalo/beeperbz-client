@@ -12,12 +12,10 @@ require __DIR__ . '/../vendor/autoload.php';
 use Gupalo\BeeperbzClient\Block\Button;
 use Gupalo\BeeperbzClient\BeeperbzClient;
 use Gupalo\BeeperbzClient\ButtonStyle;
-use Gupalo\BeeperbzClient\HttpTransport;
 use Gupalo\BeeperbzClient\Message;
 use Monolog\Handler\StreamHandler;
 use Monolog\Level;
 use Monolog\Logger;
-use Symfony\Component\HttpClient\HttpClient;
 
 $env = @parse_ini_file(__DIR__ . '/../.env.local');
 if ($env === false) {
@@ -34,8 +32,7 @@ if ($baseUrl === '' || $token === '') {
 $logger = new Logger('beeperbz');
 $logger->pushHandler(new StreamHandler('php://stderr', Level::Debug));
 
-// An unknown token only answers after 3-5 s, so keep the timeout generous.
-$client = new BeeperbzClient(new HttpTransport(HttpClient::create(['timeout' => 15]), $baseUrl, $logger));
+$client = BeeperbzClient::create($baseUrl, $logger);
 
 $client->send($token, 'beeperbz-client smoke test: plain');
 

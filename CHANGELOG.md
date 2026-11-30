@@ -6,6 +6,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.2] - 2026-11-30
+
+### Added
+- `BeeperbzClient::create($baseUrl, ?$logger, ?$httpClient)`: one-line setup. The default HTTP client
+  has a 15 s timeout (`BeeperbzClient::DEFAULT_TIMEOUT`), no retries and no logger of its own.
+- Test doubles in `Gupalo\BeeperbzClient\Testing`: `NullBeeperbzClient` (sends nothing) and
+  `InMemoryBeeperbzClient` (records calls as `SentMessage`, with `getSent()` and `reset()`).
+
 ## [1.1] - 2026-11-30
 
 ### Changed
