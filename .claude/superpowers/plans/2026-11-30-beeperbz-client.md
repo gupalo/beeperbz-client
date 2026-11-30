@@ -4,7 +4,7 @@
 
 **Goal:** A public PHP library `gupalo/beeperbz-client` that sends plain, rich-markup and JSON-block messages to a beeperbz `/bz/{token}` endpoint.
 
-**Architecture:** `HttpTransport` owns HTTP, error mapping, logging and token redaction. `BeeperbzClient` turns the three send styles into POST payloads. An immutable `Message` builder of `final readonly` block objects serialises to the server's JSON schema. Layout and tooling copied from `~/www/luchaninov/nicnames-client` (read its files when a step says "copy/adapt").
+**Architecture:** `HttpTransport` owns HTTP, error mapping, logging and token redaction. `BeeperbzClient` turns the three send styles into POST payloads. An immutable `Message` builder of `final readonly` block objects serialises to the server's JSON schema. Layout and tooling copied from a sibling client library (read its files when a step says "copy/adapt").
 
 **Tech Stack:** PHP ≥8.4, symfony/http-client (`HttpClientInterface`, `MockHttpClient` in tests), psr/log, PHPUnit 13, PHPStan 2 level 8.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work directly on `main` in `/Users/vl/www/gupalo/beeperbz-client`. No branches, no worktrees. Commit each task; never push.
+- Work directly on `main` in the repository root. No branches, no worktrees. Commit each task; never push.
 - Package `gupalo/beeperbz-client`, `type: library`, `license: MIT`; namespace `Gupalo\BeeperbzClient\` → `src/`, tests `Gupalo\BeeperbzClient\Tests\` → `tests/`.
 - Require: `php >=8.4`, `psr/log ^3.0`, `symfony/http-client ^7.4 || ^8.0`. Dev: `phpunit/phpunit ^13.0`, `phpstan/phpstan ^2.1`, `monolog/monolog ^3.0` (examples only). No other runtime deps.
 - Every PHP file: `declare(strict_types=1);`. Value objects `final readonly`.
@@ -56,7 +56,7 @@
 - [ ] **Step 3: Run** `vendor/bin/phpunit tests/MessageTest.php` → FAIL (classes missing).
 - [ ] **Step 4: Implement.** Blocks hold their data and emit `['type' => …, …]`. `Fields::toArray()` returns `'items' => (object) $items` so it always encodes as a JSON object. `Message` keeps `list<Block>`, `?string $text`, `?InlineSyntax $inline`; with-ers clone via `new self(...)`. Empty message → `['blocks' => []]`.
 - [ ] **Step 5: Run** `vendor/bin/phpunit` → PASS; `vendor/bin/phpstan analyze --no-progress` → "[OK] No errors".
-- [ ] **Step 6: Commit** `git add -A . ':!TASK.md' && git commit -m "Scaffold package and add Message builder"` (TASK.md stays untracked).
+- [ ] **Step 6: Commit** `git add -A && git commit -m "Scaffold package and add Message builder"`.
 
 ### Task 2: `HttpTransport`, exceptions, redaction
 
@@ -80,7 +80,7 @@
   - `testLogsNeverContainToken` (data provider over success, 429, 500, network error; token `a/b?c#d`): `json_encode($spy->records)` contains neither token form; contains `/bz/***`.
   - `testBodyLoggedOnlyAtDebug`: post with `['body' => ['text' => 'secret-text']]` → every record containing `secret-text` has level `debug`.
 - [ ] **Step 2: Run** `vendor/bin/phpunit tests/HttpTransportTest.php` → FAIL.
-- [ ] **Step 3: Implement.** URL = `rtrim($baseUrl, '/') . '/bz/' . rawurlencode($token)`. `private function redact(string $s, string $token): string` replaces both `rawurlencode($token)` and `$token` (encoded first; skip empty token) with `***`; apply to every log message/context string and exception message. Call `$response->getStatusCode()` inside `try` (it triggers the request); catch `Symfony\Contracts\HttpClient\Exception\ExceptionInterface` → `TransportException(redacted message, 0, $e)` — note `$e` as `previous` still holds the raw message; that is acceptable (document in SECURITY.md) but `getMessage()` must be clean. Debug log `Beeperbz request` (url redacted, options) and `Beeperbz response` (status); error log on failure (url redacted, status or error). ≥400 → `throwException($status)`: 429 → `RateLimitedException('Beeperbz rate limit exceeded (HTTP 429)')`, else `TransportException(sprintf('Beeperbz HTTP %d', $status))`.
+- [ ] **Step 3: Implement.** URL = `rtrim($baseUrl, '/') . '/bz/' . rawurlencode($token)`. `private function redact(string $s, string $token): string` replaces both `rawurlencode($token)` and `$token` (encoded first; skip empty token) with `***`; apply to every log message/context string and exception message. Call `$response->getStatusCode()` inside `try` (it triggers the request); catch `Symfony\Contracts\HttpClient\Exception\ExceptionInterface` → `TransportException(redacted message)` with no previous exception (superseded: chaining `$e` would carry the raw URL). Debug log `Beeperbz request` (url redacted, options) and `Beeperbz response` (status); error log on failure (url redacted, status or error). ≥400 → `throwException($status)`: 429 → `RateLimitedException('Beeperbz rate limit exceeded (HTTP 429)')`, else `TransportException(sprintf('Beeperbz HTTP %d', $status))`.
 - [ ] **Step 4: Run** `vendor/bin/phpunit` → PASS; phpstan → "[OK] No errors".
 - [ ] **Step 5: Commit** `git commit -m "Add HttpTransport with error mapping and token redaction"`.
 
@@ -108,15 +108,14 @@
 
 **Files:**
 - Create: `README.md`, `CLAUDE.md`, `SECURITY.md`, `CHANGELOG.md`, `.env.local.example`, `examples/send.php`
-- Delete: `TASK.md` (untracked; `rm`)
 
 - [ ] **Step 1: Write docs** adapting nicnames-client's structure.
   - README sections: requirements → install → usage (plain, rich markup with a short syntax table, JSON builder example from Task 1) → errors (`RateLimitedException`, `TransportException`, base `BeeperbzException`) → retries via `RetryableHttpClient` (retry 429 and 5xx; mention POST is not idempotent — a retry after a timeout may duplicate a message) → timeouts (unknown token answers `ok` only after 3–5 s, so don't set a timeout below ~10 s) → logging (debug: redacted URL + body; error: redacted URL + status/error; token never logged) → caveats ("accepted" ≠ delivered; unknown token still returns `ok`, the client cannot detect a bad token) → server limits note (clamped server-side, not by the client) → link to the beeperbz server docs generically (no URL to our servers) → license.
   - `CLAUDE.md`: commands (`composer install`, `vendor/bin/phpunit`, `vendor/bin/phpstan analyze`), architecture in 5 lines, rules: public repo/placeholders only, token redaction invariant, work on `main`.
-  - `SECURITY.md`: report via GitHub private advisory; token handling (redacted in logs and messages; `getPrevious()` of `TransportException` may carry the raw Symfony message — don't log previous exceptions verbatim).
+  - `SECURITY.md`: report via GitHub private advisory; token handling (redacted in logs and messages; no chained previous exception).
   - `CHANGELOG.md`: `## [Unreleased]` → `### Added` list of the three send styles, builder, redaction.
   - `.env.local.example`: `BEEPERBZ_BASE_URL=https://beeperbz.example.com`, `BEEPERBZ_TOKEN=tXXXXXXXXX`.
   - `examples/send.php`: reads `.env.local` via `parse_ini_file`, Monolog to stderr at debug, sends one plain, one rich and one `Message`; usage line in a header comment.
 - [ ] **Step 2: Verify** `php -l examples/send.php` → "No syntax errors"; `composer validate --strict` → valid; `vendor/bin/phpunit` and phpstan green.
 - [ ] **Step 3: Secret scan** `git grep -nIE 't[A-Za-z0-9]{9,}\b|https?://[^ )"]+' -- . ':!composer.json'` and inspect: only `example.com` / `beeperbz.example.com` / `github.com/gupalo` / `packagist.org` / `php.net`-style public docs hosts allowed; no token-shaped literals other than `tXXXXXXXXX`.
-- [ ] **Step 4: Delete `TASK.md` and commit** `git add -A && git commit -m "Add README, security notes, example and changelog"`.
+- [ ] **Step 4: Commit** `git add -A && git commit -m "Add README, security notes, example and changelog"`.

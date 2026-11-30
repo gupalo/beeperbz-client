@@ -1,6 +1,6 @@
 # beeperbz-client: design
 
-Approved 2026-11-30. Source brief: `TASK.md` (repo root, uncommitted; delete when done).
+Approved 2026-11-30.
 
 ## Intent
 
@@ -13,7 +13,7 @@ without knowing whether the token targets Slack or Telegram.
 - `send()` (plain), `sendRich()` (`format=rich` markup), `sendMessage()` (JSON `blocks`).
 - Immutable fluent `Message` builder serialising exactly to the server's JSON schema.
 - Token treated as a credential: never in logs or exception messages.
-- Same layout, tooling and docs as `~/www/luchaninov/nicnames-client`.
+- Same layout, tooling and docs as a sibling client library.
 
 ## Non-goals
 
@@ -35,11 +35,11 @@ without knowing whether the token targets Slack or Telegram.
   `^3.0`. Other Symfony components are allowed if they earn their place; none are planned.
 - Server rich API lives in `gupalo/beeperbz` PR #12 (open at design time). Build against
   `doc/rich-messages.md` on that branch; do not tag `v0.1.0` until #12 is merged.
-- Work on `main`, no branches/worktrees (`CLAUDE.local.md`); commit only, push when asked.
+- Work on `main`, no branches/worktrees; commit only, push when asked.
 
 ## Approaches
 
-1. **Transport + client + builder (chosen).** Mirrors nicnames-client: `HttpTransport` owns HTTP,
+1. **Transport + client + builder (chosen).** Mirrors the sibling client library: `HttpTransport` owns HTTP,
    errors, logging and redaction; `BeeperbzClient` maps the three send styles to request payloads;
    `Message` builds blocks. Testable with `MockHttpClient`; familiar to the owner.
 2. Single client class doing HTTP directly — fewer files, but mixes redaction/error mapping with
@@ -53,7 +53,7 @@ without knowing whether the token targets Slack or Telegram.
   - `post(string $token, array $options): void` (form or json body); URL
     `rtrim($baseUrl,'/') . '/bz/' . rawurlencode($token)`.
   - Always POST. 2xx → return. 429 → `RateLimitedException`. Other ≥400 → `TransportException`
-    (status in message). Network/HttpClient exceptions → `TransportException` (previous kept, but
+    (status in message). Network/HttpClient exceptions → `TransportException` (previous kept at design time, but
     the message is redacted: any occurrence of the raw or encoded token replaced by `***`).
   - Logging: debug on request/response with redacted URL (`…/bz/***`), status; body only at debug.
     Error log on failures, redacted. Info level never carries message text.
@@ -94,3 +94,12 @@ File-level structure inside `src/`, exact exception constructor shapes, README w
 
 Tag `v0.1.0`, submit to packagist.org, enable the GitHub → Packagist integration. Before every
 push: `git grep` for real hostnames and token-shaped strings returns nothing.
+
+## Superseded during implementation
+
+- No chained previous exception: `TransportException` carries only the redacted message.
+- Only 2xx is accepted; redirects are disabled (`max_redirects` forced to 0), so 3xx is an error.
+- Tokens `''`, `.` and `..` are rejected with `\InvalidArgumentException` before any request.
+- `#[\SensitiveParameter]` on every `$token` parameter keeps the token out of stack traces.
+- Symfony's `HttpClient\Exception\InvalidArgumentException` (invalid base URL, NAN or malformed
+  UTF-8 in JSON) is mapped to `\InvalidArgumentException` with a redacted message, not `TransportException`.
