@@ -223,6 +223,39 @@ final class HttpTransportTest extends TestCase
         yield 'network error' => ['network'];
     }
 
+    #[DataProvider('failureProvider')]
+    public function testFailureLoggedAtWarningNotError(string $scenario): void
+    {
+        $response = match ($scenario) {
+            '429' => new MockResponse('', ['http_code' => 429]),
+            '500' => new MockResponse('', ['http_code' => 500]),
+            default => $this->networkError(),
+        };
+        $seen = [];
+        $spy = new SpyLogger();
+        $transport = new HttpTransport($this->client($response, $seen), self::BASE, $spy);
+
+        try {
+            $transport->post(self::TOKEN, ['body' => ['text' => 'hello']]);
+            self::fail('Expected TransportException');
+        } catch (TransportException) {
+        }
+
+        $levels = array_column($spy->records, 'level');
+        self::assertContains('warning', $levels);
+        self::assertSame([], array_values(array_diff($levels, ['debug', 'warning'])));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function failureProvider(): iterable
+    {
+        yield '429' => ['429'];
+        yield '500' => ['500'];
+        yield 'network error' => ['network'];
+    }
+
     public function testBodyLoggedOnlyAtDebug(): void
     {
         $seen = [];

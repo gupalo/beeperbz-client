@@ -48,7 +48,7 @@ class HttpTransport
             throw new InvalidArgumentException($this->redact($e->getMessage(), $token));
         } catch (HttpClientException $e) {
             $message = sprintf('%s: %s', (new ReflectionClass($e))->getShortName(), $this->redact($e->getMessage(), $token));
-            $this->logger?->error('Beeperbz transport error', [
+            $this->logger?->warning('Beeperbz transport error', [
                 'method' => 'POST',
                 'url' => $logUrl,
                 'error' => $message,
@@ -57,7 +57,7 @@ class HttpTransport
         }
 
         if ($status < 200 || $status >= 300) {
-            $this->logger?->error('Beeperbz error response', [
+            $this->logger?->warning('Beeperbz error response', [
                 'method' => 'POST',
                 'url' => $logUrl,
                 'status' => $status,

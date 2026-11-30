@@ -6,6 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.1] - 2026-11-30
+
+### Changed
+- `HttpTransport` logs request failures (non-2xx, network errors) at `warning` instead of `error`.
+  The exception it throws is the error signal; logging it at `error` too produced duplicate events
+  in error trackers when the caller also logged the exception.
+
 ## [1.0] - 2026-11-30
 
 First stable release: the public API of 0.1 is now covered by semantic versioning. No API changes.

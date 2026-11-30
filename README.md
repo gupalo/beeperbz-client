@@ -151,7 +151,11 @@ below about 10 s.
 Pass any PSR-3 logger as the third `HttpTransport` argument.
 
 - `debug`: redacted URL, request options (including the message body) and response status
-- `error`: redacted URL plus status or error message
+- `warning`: redacted URL plus status or error message, when a request fails
+
+Failures are logged at `warning`, not `error`, because every failure also throws: report it once,
+where you catch the exception. Error-tracking handlers (e.g. Sentry's Monolog handler, which
+captures `error` and above by default) then record one event per failure instead of two.
 
 `HttpTransport` never writes the token: it is replaced with `***` (raw and URL-encoded) in every
 record it logs and in every exception message. Message bodies appear only at `debug`, so do not
