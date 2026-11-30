@@ -76,6 +76,7 @@ anything else is shown as `Label: url` text.
 ```php
 use Gupalo\BeeperbzClient\Block\Button;
 use Gupalo\BeeperbzClient\ButtonStyle;
+use Gupalo\BeeperbzClient\InlineSyntax;
 use Gupalo\BeeperbzClient\Message;
 
 $client->sendMessage($token, Message::create()
@@ -120,19 +121,25 @@ try {
 
 ### Automatic retries
 
-`HttpTransport` accepts any `HttpClientInterface`, so wrap it in `RetryableHttpClient` to retry 429
-and 5xx:
+`HttpTransport` accepts any `HttpClientInterface`, so wrap it in `RetryableHttpClient` to retry
+transient failures:
 
 ```php
 use Symfony\Component\HttpClient\HttpClient;
 use Symfony\Component\HttpClient\RetryableHttpClient;
 
-// The default strategy retries 429 and 5xx (among others).
+// The default strategy retries POST on 423, 425, 429, 502 and 503 only.
 $http = new RetryableHttpClient(HttpClient::create(['timeout' => 15]), maxRetries: 3);
 $transport = new HttpTransport($http, 'https://beeperbz.example.com');
 ```
 
-POST is not idempotent: a retry after a timeout may deliver the message twice.
+With the default strategy a POST is retried only on 423, 425, 429, 502 and 503. Status 500, 504, 507
+and 510 and transport errors (network failures, timeouts) are retried by default for idempotent
+methods only, so they are not retried for POST.
+
+POST is not idempotent: a retry after 502/503 may deliver the message twice, because the server may
+have accepted it before the gateway failed. The same applies if you pass a custom strategy that
+retries POST on 500/504 or on transport errors.
 
 ### Timeouts
 
