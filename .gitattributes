@@ -2,6 +2,7 @@
 /.github export-ignore
 /tests export-ignore
 /examples export-ignore
+/bin export-ignore
 /CLAUDE.md export-ignore
 /phpstan.neon export-ignore
 /phpunit.xml.dist export-ignore

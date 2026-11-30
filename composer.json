@@ -33,5 +33,13 @@
         "psr-4": {
             "Gupalo\\BeeperbzClient\\Tests\\": "tests/"
         }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "phpstan": "phpstan analyze --no-progress",
+        "coverage-check": [
+            "@php vendor/bin/phpunit --coverage-clover=var/coverage/clover.xml --coverage-filter=src",
+            "@php bin/coverage-check.php var/coverage/clover.xml 50"
+        ]
     }
 }

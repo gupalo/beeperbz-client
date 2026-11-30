@@ -11,6 +11,10 @@ on:
 permissions:
     contents: read
 
+concurrency:
+    group: ci-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     test:
         name: PHP ${{ matrix.php-version }} (${{ matrix.dependencies }})
@@ -53,7 +57,12 @@ jobs:
                 run: composer update --prefer-lowest --prefer-stable --no-interaction --no-progress
 
             -   name: PHPUnit
-                run: vendor/bin/phpunit --coverage-text
+                if: ${{ !(matrix.php-version == '8.5' && matrix.dependencies == 'highest') }}
+                run: composer test
+
+            -   name: PHPUnit with coverage gate (50% lines)
+                if: matrix.php-version == '8.5' && matrix.dependencies == 'highest'
+                run: composer coverage-check
 
             -   name: PHPStan
-                run: vendor/bin/phpstan analyze --no-progress
+                run: composer phpstan

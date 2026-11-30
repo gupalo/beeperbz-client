@@ -8,8 +8,9 @@ markup (`format=rich`) and structured JSON block messages. Public repository on 
 ## Commands
 
 - `composer install` - install dependencies
-- `vendor/bin/phpunit` - run tests
-- `vendor/bin/phpstan analyze` - static analysis (level 8)
+- `composer test` - run tests
+- `composer phpstan` - static analysis (level 8: src, tests, examples, bin)
+- `composer coverage-check` - tests with the 50% line-coverage gate CI enforces
 - `php examples/send.php` - manual smoke test against a real server (needs `.env.local`, gitignored)
 
 ## Architecture

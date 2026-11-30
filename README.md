@@ -179,8 +179,9 @@ a logger and logs to the `http_client` channel. To keep the token out of logs:
 
 ```bash
 composer install
-vendor/bin/phpunit
-vendor/bin/phpstan analyze
+composer test
+composer phpstan
+composer coverage-check   # CI gate: line coverage >= 50%
 ```
 
 Smoke test: copy `.env.local.example` to `.env.local`, fill it in and run `php examples/send.php`.
