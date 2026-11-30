@@ -104,6 +104,139 @@ $client->sendMessage($token, Message::create()
 
 Use `->inline(InlineSyntax::Mrkdwn)` to switch inline syntax.
 
+### Async sending
+
+`sendAsync()`, `sendRichAsync()` and `sendMessageAsync()` (on `BeeperbzClient`, not on the interface)
+start the request and return a `PendingSend` straight away. `wait()` reads the result and throws the
+same exceptions as the blocking methods. Start several before waiting and they overlap:
+
+```php
+$a = $client->sendAsync($token, 'Deploy started');
+$b = $client->sendAsync($otherToken, 'Deploy started');
+
+$a->wait();
+$b->wait(); // throws RateLimitedException / TransportException on failure
+```
+
+Failures are logged once, at `warning`, by the transport. A `PendingSend` that is never waited on is
+checked when it is destroyed: a failure is logged and is not thrown.
+
+#### Deferred client
+
+`DeferredBeeperbzClient` implements `BeeperbzClientInterface`, so it can replace the client where
+notifications must not slow the response. It queues every send and fires them together on `flush()`.
+Wrap a plain `BeeperbzClient` and the requests overlap.
+
+```php
+use Gupalo\BeeperbzClient\DeferredBeeperbzClient;
+use Gupalo\BeeperbzClient\Exception\DeferredSendException;
+
+$deferred = new DeferredBeeperbzClient(BeeperbzClient::create('https://beeperbz.example.com'));
+$deferred->send($token, 'one');
+$deferred->send($token, 'two');
+
+try {
+    $deferred->flush();
+} catch (DeferredSendException $e) {
+    foreach ($e->getFailures() as $failure) {
+        // every queued send was attempted; these are the ones that failed
+    }
+}
+```
+
+`flush()` always attempts every queued send, then throws one `DeferredSendException` (a
+`BeeperbzException`). `count($deferred)` is the number of queued sends.
+
+The deferred client has no logger. Its destructor flushes what is left and swallows
+`DeferredSendException`, so call `flush()` explicitly. In Symfony, flush after the response is sent:
+
+```php
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\HttpKernel\KernelEvents;
+
+final readonly class FlushBeeperbz
+{
+    public function __construct(private DeferredBeeperbzClient $beeperbz)
+    {
+    }
+
+    #[AsEventListener(KernelEvents::TERMINATE)]
+    public function onTerminate(): void
+    {
+        $this->beeperbz->flush();
+    }
+}
+```
+
+For console commands, listen to `console.terminate` the same way:
+
+```php
+use Symfony\Component\Console\ConsoleEvents;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+
+final readonly class FlushBeeperbzOnConsoleTerminate
+{
+    public function __construct(private DeferredBeeperbzClient $beeperbz)
+    {
+    }
+
+    #[AsEventListener(ConsoleEvents::TERMINATE)]
+    public function onTerminate(): void
+    {
+        $this->beeperbz->flush();
+    }
+}
+```
+
+### Monolog handler
+
+`Gupalo\BeeperbzClient\Monolog\BeeperbzHandler` sends log records as a message. Monolog is optional:
+run `composer require monolog/monolog` if it is not installed already.
+
+```php
+use Gupalo\BeeperbzClient\BeeperbzClient;
+use Gupalo\BeeperbzClient\Monolog\BeeperbzHandler;
+use Monolog\Logger;
+
+$logger = new Logger('app');
+$logger->pushHandler(new BeeperbzHandler(
+    BeeperbzClient::create('https://beeperbz.example.com'),
+    'tXXXXXXXXX',
+));
+```
+
+Symfony, `config/packages/monolog.yaml` and `config/services.yaml`:
+
+```yaml
+monolog:
+    handlers:
+        beeperbz:
+            type: service
+            id: app.monolog.beeperbz_handler
+```
+
+```yaml
+services:
+    app.monolog.beeperbz_handler:
+        class: Gupalo\BeeperbzClient\Monolog\BeeperbzHandler
+        arguments:
+            $client: '@Gupalo\BeeperbzClient\BeeperbzClient'
+            $token: '%env(BEEPERBZ_ALERTS_TOKEN)%'
+```
+
+Behaviour:
+
+- The default level is `Error`. Pass a level as the third argument to change it.
+- The handler buffers records and sends one message per flush, close or reset. Monolog calls
+  `reset()` between requests and jobs in long-running workers, and `close()` at shutdown.
+- A message carries at most 10 records (`$maxRecords`) plus a `+N more` line.
+- Record text goes into a fenced code block, because the server has no escape syntax yet.
+- Send failures are swallowed silently: an alert must never break the application or log back into
+  the handler.
+- Use a plain `BeeperbzClient` with it, not a `DeferredBeeperbzClient`. The handler sends once per
+  flush, so there is nothing to batch, and a deferred client would hold the message until someone
+  calls `flush()`.
+
 ## Testing your application
 
 Type-hint `BeeperbzClientInterface` and swap in a double from `Gupalo\BeeperbzClient\Testing`:

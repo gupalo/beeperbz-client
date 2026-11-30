@@ -20,6 +20,9 @@ markup (`format=rich`) and structured JSON block messages. Public repository on 
 - `Message` + `Block/*` - immutable builder; `toArray()` serialises to the server's JSON schema
 - `InlineSyntax`, `ButtonStyle` - enums for `inline` and button `style`
 - `Testing/` - `NullBeeperbzClient`, `InMemoryBeeperbzClient` + `SentMessage`: shipped doubles for apps' tests
+- `PendingSend` - handle from `sendAsync`/`sendRichAsync`/`sendMessageAsync`; `wait()` is idempotent, an unwaited one is checked in its destructor
+- `DeferredBeeperbzClient` - queues sends, `flush()` fires them concurrently and throws `DeferredSendException`; destructor flushes and swallows
+- `Monolog/BeeperbzHandler` - buffering handler, one summary message per flush/close/reset; the only place Monolog is referenced (`require-dev` + `suggest`)
 - `Exception/` - `BeeperbzException` > `TransportException` > `RateLimitedException` (429)
 
 ## Rules

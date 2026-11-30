@@ -6,6 +6,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.3] - 2026-11-30
+
+### Added
+- `PendingSend` and `BeeperbzClient::sendAsync()`, `sendRichAsync()` and `sendMessageAsync()`: start a
+  request and read the result later with `wait()`. An unwaited handle is checked and logged when it
+  is destroyed.
+- `DeferredBeeperbzClient`: queues sends and fires them together on `flush()`, which throws
+  `Exception\DeferredSendException` (see `getFailures()`) after attempting every send.
+- `Monolog\BeeperbzHandler`: buffers records (default level `Error`, at most 10 per message) and sends
+  one message per flush, close or reset. Send failures are swallowed. Monolog stays optional
+  (`suggest`).
+
 ## [1.2] - 2026-11-30
 
 ### Added
