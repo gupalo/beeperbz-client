@@ -33,17 +33,17 @@ final class BeeperbzClient implements BeeperbzClientInterface
 
     public function send(#[\SensitiveParameter] string $token, string $text): void
     {
-        $this->sendAsync($token, $text)->wait();
+        $this->transport->post($token, self::textOptions($text));
     }
 
     public function sendRich(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): void
     {
-        $this->sendRichAsync($token, $markup, $inline)->wait();
+        $this->transport->post($token, self::richOptions($markup, $inline));
     }
 
     public function sendMessage(#[\SensitiveParameter] string $token, Message $message): void
     {
-        $this->sendMessageAsync($token, $message)->wait();
+        $this->transport->post($token, self::messageOptions($message));
     }
 
     /**
@@ -51,20 +51,34 @@ final class BeeperbzClient implements BeeperbzClientInterface
      */
     public function sendAsync(#[\SensitiveParameter] string $token, string $text): PendingSend
     {
-        return $this->transport->start($token, ['body' => ['text' => $text]]);
+        return $this->transport->start($token, self::textOptions($text));
     }
 
     public function sendRichAsync(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): PendingSend
     {
-        return $this->transport->start($token, ['body' => [
-            'text' => $markup,
-            'format' => 'rich',
-            'inline' => $inline->value,
-        ]]);
+        return $this->transport->start($token, self::richOptions($markup, $inline));
     }
 
     public function sendMessageAsync(#[\SensitiveParameter] string $token, Message $message): PendingSend
     {
-        return $this->transport->start($token, ['json' => $message->toArray()]);
+        return $this->transport->start($token, self::messageOptions($message));
+    }
+
+    /** @return array<string, mixed> */
+    private static function textOptions(string $text): array
+    {
+        return ['body' => ['text' => $text]];
+    }
+
+    /** @return array<string, mixed> */
+    private static function richOptions(string $markup, InlineSyntax $inline): array
+    {
+        return ['body' => ['text' => $markup, 'format' => 'rich', 'inline' => $inline->value]];
+    }
+
+    /** @return array<string, mixed> */
+    private static function messageOptions(Message $message): array
+    {
+        return ['json' => $message->toArray()];
     }
 }

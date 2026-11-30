@@ -11,12 +11,13 @@ use Throwable;
 
 /**
  * Queues sends and fires them together on flush(). With a BeeperbzClient inside, the requests
- * overlap. Call flush() explicitly (e.g. on kernel.terminate); the destructor flushes what is left
- * and swallows failures, which the transport has already logged.
+ * overlap, so they may reach the chat out of order. Call flush() (or reset()) explicitly, e.g. on
+ * kernel.terminate or after each worker message; the destructor flushes what is left and swallows
+ * failures, which the transport has already logged.
  */
 final class DeferredBeeperbzClient implements BeeperbzClientInterface, Countable
 {
-    /** @var list<array{0: string, 1: string, 2: list<mixed>}> */
+    /** @var list<array{0: string, 1: \SensitiveParameterValue, 2: list<mixed>}> Tokens stay wrapped until send time. */
     private array $queue = [];
 
     public function __construct(private readonly BeeperbzClientInterface $client)
@@ -34,17 +35,17 @@ final class DeferredBeeperbzClient implements BeeperbzClientInterface, Countable
 
     public function send(#[\SensitiveParameter] string $token, string $text): void
     {
-        $this->queue[] = ['send', $token, [$text]];
+        $this->queue[] = ['send', new \SensitiveParameterValue($token), [$text]];
     }
 
     public function sendRich(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): void
     {
-        $this->queue[] = ['sendRich', $token, [$markup, $inline]];
+        $this->queue[] = ['sendRich', new \SensitiveParameterValue($token), [$markup, $inline]];
     }
 
     public function sendMessage(#[\SensitiveParameter] string $token, Message $message): void
     {
-        $this->queue[] = ['sendMessage', $token, [$message]];
+        $this->queue[] = ['sendMessage', new \SensitiveParameterValue($token), [$message]];
     }
 
     /**
@@ -60,8 +61,10 @@ final class DeferredBeeperbzClient implements BeeperbzClientInterface, Countable
         $failures = [];
         $pending = [];
 
-        foreach ($queue as [$method, $token, $args]) {
+        foreach ($queue as [$method, $secret, $args]) {
             try {
+                /** @var string $token */
+                $token = $secret->getValue();
                 if ($this->client instanceof BeeperbzClient) {
                     $pending[] = match ($method) {
                         'send' => $this->client->sendAsync($token, $args[0]),
@@ -91,6 +94,17 @@ final class DeferredBeeperbzClient implements BeeperbzClientInterface, Countable
         if ($failures !== []) {
             throw new DeferredSendException($failures);
         }
+    }
+
+    /**
+     * Same as flush(), under the name long-running runtimes use between jobs (e.g. Symfony's
+     * kernel.reset tag, called by the services resetter after each Messenger message).
+     *
+     * @throws DeferredSendException if any send failed
+     */
+    public function reset(): void
+    {
+        $this->flush();
     }
 
     public function count(): int

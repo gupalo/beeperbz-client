@@ -121,6 +121,33 @@ final class HttpTransportTest extends TestCase
         }
     }
 
+    public function testRequestThrowingTransportErrorIsMappedAndRedacted(): void
+    {
+        $http = new MockHttpClient(static function (string $method, string $url): never {
+            throw new \Symfony\Component\HttpClient\Exception\TransportException(sprintf('Host "127.0.0.1" is blocked for "%s" a/b?c#d.', $url));
+        });
+
+        foreach (['post', 'start'] as $method) {
+            $spy = new SpyLogger();
+            $transport = new HttpTransport($http, self::BASE, $spy);
+            try {
+                $transport->{$method}(self::WEIRD_TOKEN, []);
+                self::fail('Expected TransportException from ' . $method);
+            } catch (TransportException $e) {
+                self::assertNotInstanceOf(RateLimitedException::class, $e);
+                self::assertSame('TransportException: Host "127.0.0.1" is blocked for "https://beeperbz.example.com/bz/***" ***.', $e->getMessage());
+                self::assertNull($e->getPrevious());
+            }
+
+            $warnings = array_values(array_filter($spy->records, static fn (array $r): bool => $r['level'] === 'warning'));
+            self::assertCount(1, $warnings);
+            self::assertSame('Beeperbz transport error', $warnings[0]['message']);
+            $encoded = (string) json_encode($spy->records);
+            self::assertStringNotContainsString('a\\/b?c#d', $encoded);
+            self::assertStringNotContainsString('a%2Fb%3Fc%23d', $encoded);
+        }
+    }
+
     public function testInvalidBaseUrlIsAnInvalidArgumentWithoutToken(): void
     {
         $seen = [];

@@ -146,6 +146,25 @@ final class DeferredBeeperbzClientTest extends TestCase
         self::assertSame(1, $this->calls);
     }
 
+    public function testRequestThrowingTransportErrorIsRedactedInAggregate(): void
+    {
+        $http = new MockHttpClient(static function (string $method, string $url): never {
+            throw new \Symfony\Component\HttpClient\Exception\TransportException(sprintf('Host "127.0.0.1" is blocked for "%s" a/b?c#d.', $url));
+        });
+        $deferred = new DeferredBeeperbzClient(BeeperbzClient::create('https://beeperbz.example.com', null, $http));
+        $deferred->send(self::WEIRD_TOKEN, 'x');
+
+        try {
+            $deferred->flush();
+            self::fail('Expected DeferredSendException');
+        } catch (DeferredSendException $e) {
+            self::assertInstanceOf(TransportException::class, $e->getFailures()[0]);
+            self::assertStringNotContainsString(self::WEIRD_TOKEN, $e->getMessage());
+            self::assertStringNotContainsString('a%2Fb%3Fc%23d', $e->getMessage());
+            self::assertStringContainsString('/bz/***', $e->getMessage());
+        }
+    }
+
     public function testFallsBackToSyncForOtherImplementations(): void
     {
         $inner = new InMemoryBeeperbzClient();
@@ -212,6 +231,48 @@ final class DeferredBeeperbzClientTest extends TestCase
         unset($deferred);
 
         self::assertSame(1, $this->calls);
+    }
+
+    public function testRawViewsNeverExposeToken(): void
+    {
+        $deferred = new DeferredBeeperbzClient(new InMemoryBeeperbzClient());
+        $deferred->send(self::WEIRD_TOKEN, 'x');
+
+        ob_start();
+        var_dump((array) $deferred);
+        $outputs = [
+            'var_dump array cast' => (string) ob_get_clean(),
+            'print_r array cast' => print_r((array) $deferred, true),
+            'var_export' => var_export($deferred, true),
+        ];
+        foreach ($outputs as $name => $out) {
+            self::assertStringNotContainsString(self::WEIRD_TOKEN, $out, $name);
+            self::assertStringNotContainsString('a%2Fb%3Fc%23d', $out, $name);
+        }
+
+        $deferred->flush();
+    }
+
+    public function testResetFlushes(): void
+    {
+        $inner = new InMemoryBeeperbzClient();
+        $deferred = new DeferredBeeperbzClient($inner);
+        $deferred->send(self::TOKEN, 'x');
+
+        $deferred->reset();
+
+        self::assertCount(1, $inner->getSent());
+        self::assertSame(self::TOKEN, $inner->getSent()[0]->token);
+        self::assertCount(0, $deferred);
+    }
+
+    public function testResetThrowsLikeFlush(): void
+    {
+        $deferred = new DeferredBeeperbzClient($this->client([new MockResponse('', ['http_code' => 500])]));
+        $deferred->send(self::TOKEN, 'x');
+
+        $this->expectException(DeferredSendException::class);
+        $deferred->reset();
     }
 
     public function testDebugAndSerializeNeverExposeToken(): void

@@ -9,6 +9,7 @@ use Gupalo\BeeperbzClient\Exception\TransportException;
 use Gupalo\BeeperbzClient\HttpTransport;
 use Gupalo\BeeperbzClient\InlineSyntax;
 use Gupalo\BeeperbzClient\Message;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -107,23 +108,68 @@ final class BeeperbzClientTest extends TestCase
         self::assertSame($text, $this->form($seen)['text']);
     }
 
-    public function testTokenIsAbsentFromStackTraceArguments(): void
+    public function testSyncMethodsGoThroughOverriddenPost(): void
     {
-        $previous = ini_set('zend.exception_ignore_args', '0');
-        try {
-            $http = new MockHttpClient(new MockResponse('', ['http_code' => 500]));
-            $client = new BeeperbzClient(new HttpTransport($http, 'https://beeperbz.example.com'));
+        $transport = new class (new MockHttpClient(), 'https://beeperbz.example.com') extends HttpTransport {
+            /** @var list<array{string, array<string, mixed>}> */
+            public array $posts = [];
 
-            try {
-                $client->send('tSECRET123', 'hello');
-                self::fail('Expected exception');
-            } catch (TransportException $e) {
-                self::assertStringNotContainsString('tSECRET123', $e->getTraceAsString());
-                self::assertStringNotContainsString('tSECRET123', (string) $e);
+            public function post(#[\SensitiveParameter] string $token, array $options): void
+            {
+                $this->posts[] = [$token, $options];
             }
-        } finally {
-            ini_set('zend.exception_ignore_args', $previous === false ? '' : $previous);
+        };
+        $client = new BeeperbzClient($transport);
+        $message = Message::create()->header('Hi');
+
+        $client->send(self::TOKEN, 'plain');
+        $client->sendRich(self::TOKEN, '*x*', InlineSyntax::Mrkdwn);
+        $client->sendMessage(self::TOKEN, $message);
+
+        self::assertSame([
+            [self::TOKEN, ['body' => ['text' => 'plain']]],
+            [self::TOKEN, ['body' => ['text' => '*x*', 'format' => 'rich', 'inline' => 'mrkdwn']]],
+            [self::TOKEN, ['json' => $message->toArray()]],
+        ], $transport->posts);
+    }
+
+    private const SECRET = 'tSEC/RET?12#3';
+
+    #[DataProvider('traceScenarioProvider')]
+    public function testTokenIsAbsentFromStackTraceArguments(string $scenario, string $mode): void
+    {
+        $output = self::runTraceProbe($scenario, $mode, self::SECRET);
+
+        self::assertStringContainsString('CLASS Gupalo\\BeeperbzClient\\Exception\\TransportException', $output);
+        self::assertMatchesRegularExpression('/^ARGS [1-9]/m', $output, 'trace args must be collected for this test to mean anything');
+        self::assertStringContainsString('SensitiveParameterValue', $output);
+        self::assertStringNotContainsString(self::SECRET, $output);
+        self::assertStringNotContainsString(rawurlencode(self::SECRET), $output);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function traceScenarioProvider(): iterable
+    {
+        foreach (['500', 'network', 'request'] as $scenario) {
+            yield $scenario . ' sync' => [$scenario, 'sync'];
+            yield $scenario . ' async' => [$scenario, 'async'];
         }
+    }
+
+    /**
+     * Runs tests/Fixtures/trace-probe.php in a fresh PHP process and returns everything it printed.
+     */
+    public static function runTraceProbe(string $scenario, string $mode, string $token): string
+    {
+        $command = [PHP_BINARY, '-d', 'zend.exception_ignore_args=0', __DIR__ . '/Fixtures/trace-probe.php', $scenario, $mode, $token];
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        self::assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]) . (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        self::assertSame(0, proc_close($process), $output);
+
+        return $output;
     }
 
     /** @param array<string, mixed> $seen */

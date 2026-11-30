@@ -18,13 +18,17 @@ final class PendingSend
     private bool $done = false;
     private ?Throwable $failure = null;
 
+    /** @var (Closure(): void)|null Released after the first wait(), so the response and token are not kept alive. */
+    private ?Closure $finish;
+
     /**
      * @internal Created by HttpTransport only.
      *
      * @param Closure(): void $finish Reads the status, logs and throws the mapped exception
      */
-    public function __construct(private readonly Closure $finish)
+    public function __construct(#[\SensitiveParameter] Closure $finish)
     {
+        $this->finish = $finish;
     }
 
     public function __destruct()
@@ -47,8 +51,12 @@ final class PendingSend
     {
         if (!$this->done) {
             $this->done = true;
+            $finish = $this->finish;
+            $this->finish = null;
             try {
-                ($this->finish)();
+                if ($finish !== null) {
+                    $finish();
+                }
             } catch (Throwable $e) {
                 $this->failure = $e;
             }

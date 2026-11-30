@@ -10,6 +10,10 @@ use Throwable;
  * Thrown by DeferredBeeperbzClient::flush() after every queued send was attempted and at least one
  * failed. Not a TransportException: it can also hold e.g. an InvalidArgumentException for a bad
  * token. No previous exception is chained; the originals are in getFailures().
+ *
+ * Failures are listed in the order they were observed, not queue order: with a BeeperbzClient inside,
+ * failures at start time (bad token, invalid payload) come before failures read by wait(). "first"
+ * in the message is the first failure observed.
  */
 final class DeferredSendException extends BeeperbzException
 {
@@ -26,7 +30,7 @@ final class DeferredSendException extends BeeperbzException
     }
 
     /**
-     * @return non-empty-list<Throwable>
+     * @return non-empty-list<Throwable> in the order observed: start-time failures before wait-time ones
      */
     public function getFailures(): array
     {

@@ -56,27 +56,31 @@ class HttpTransport
         } catch (HttpClientInvalidArgument $e) {
             // Unusable base URL or request payload (e.g. malformed UTF-8 or NAN in JSON); a caller bug, not a transport failure.
             throw new InvalidArgumentException($this->redact($e->getMessage(), $token));
+        } catch (HttpClientException $e) {
+            // Some clients fail inside request() itself (e.g. NoPrivateNetworkHttpClient, a throwing mock factory).
+            $this->transportError($e, $token, $logUrl);
         }
 
-        return new PendingSend(function () use ($response, $token, $logUrl): void {
-            $this->finish($response, $token, $logUrl);
+        // The response's info holds the raw URL. Wrapped, neither it nor the token shows up in any dump of the
+        // closure; it is static so it does not expose $this (the HTTP client) either.
+        $secret = new \SensitiveParameterValue([$this, $response, $token]);
+
+        return new PendingSend(static function () use ($secret, $logUrl): void {
+            /** @var array{self, ResponseInterface, string} $value */
+            $value = $secret->getValue();
+            $value[0]->finish($value[1], $value[2], $logUrl);
         });
     }
 
-    private function finish(ResponseInterface $response, #[\SensitiveParameter] string $token, string $logUrl): void
-    {
+    private function finish(
+        #[\SensitiveParameter] ResponseInterface $response,
+        #[\SensitiveParameter] string $token,
+        string $logUrl,
+    ): void {
         try {
             $status = $response->getStatusCode();
-        } catch (HttpClientInvalidArgument $e) {
-            throw new InvalidArgumentException($this->redact($e->getMessage(), $token));
         } catch (HttpClientException $e) {
-            $message = sprintf('%s: %s', (new ReflectionClass($e))->getShortName(), $this->redact($e->getMessage(), $token));
-            $this->logger?->warning('Beeperbz transport error', [
-                'method' => 'POST',
-                'url' => $logUrl,
-                'error' => $message,
-            ]);
-            throw new TransportException($message);
+            $this->transportError($e, $token, $logUrl);
         }
 
         if ($status < 200 || $status >= 300) {
@@ -96,6 +100,25 @@ class HttpTransport
     }
 
     /**
+     * Logs one warning and throws a redacted TransportException. The original is not chained: its
+     * message, and possibly its trace, carry the raw URL.
+     */
+    private function transportError(
+        #[\SensitiveParameter] HttpClientException $e,
+        #[\SensitiveParameter] string $token,
+        string $logUrl,
+    ): never {
+        $message = sprintf('%s: %s', (new ReflectionClass($e))->getShortName(), $this->redact($e->getMessage(), $token));
+        $this->logger?->warning('Beeperbz transport error', [
+            'method' => 'POST',
+            'url' => $logUrl,
+            'error' => $message,
+        ]);
+
+        throw new TransportException($message);
+    }
+
+    /**
      * Map an HTTP error status to the matching typed exception and throw it.
      */
     protected function throwException(int $status): never
@@ -107,7 +130,7 @@ class HttpTransport
         throw new TransportException(sprintf('Beeperbz HTTP %d', $status));
     }
 
-    private function redact(string $s, string $token): string
+    private function redact(string $s, #[\SensitiveParameter] string $token): string
     {
         if ($token === '') {
             return $s;
@@ -116,7 +139,7 @@ class HttpTransport
         return str_replace([rawurlencode($token), $token], '***', $s);
     }
 
-    private function redactDeep(mixed $value, string $token): mixed
+    private function redactDeep(mixed $value, #[\SensitiveParameter] string $token): mixed
     {
         if (is_string($value)) {
             return $this->redact($value, $token);

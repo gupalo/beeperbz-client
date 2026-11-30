@@ -125,6 +125,25 @@ final class PendingSendTest extends TestCase
         yield 'network error' => ['network'];
     }
 
+    #[DataProvider('traceScenarioProvider')]
+    public function testTokenIsAbsentFromStackTraceArgumentsOfWait(string $scenario): void
+    {
+        $output = BeeperbzClientTest::runTraceProbe($scenario, 'wait', 'tSEC/RET?12#3');
+
+        self::assertStringContainsString('CLASS Gupalo\\BeeperbzClient\\Exception\\TransportException', $output);
+        self::assertMatchesRegularExpression('/^ARGS [1-9]/m', $output);
+        self::assertStringNotContainsString('tSEC/RET?12#3', $output);
+        self::assertStringNotContainsString(rawurlencode('tSEC/RET?12#3'), $output);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function traceScenarioProvider(): iterable
+    {
+        yield '500' => ['500'];
+        yield 'network error' => ['network'];
+        yield 'request() throws' => ['request'];
+    }
+
     public function testDebugAndSerializeNeverExposeToken(): void
     {
         $pending = $this->transport($this->response('ok'))->start(self::WEIRD_TOKEN, ['body' => ['text' => 'x']]);
@@ -147,6 +166,62 @@ final class PendingSendTest extends TestCase
         }
 
         $pending->wait();
+    }
+
+    public function testRawViewsOfUnwaitedSendNeverExposeToken(): void
+    {
+        $pending = $this->transport($this->response('ok'))->start(self::WEIRD_TOKEN, ['body' => ['text' => 'x']]);
+
+        ob_start();
+        var_dump((array) $pending);
+        $outputs = [
+            'var_dump array cast' => (string) ob_get_clean(),
+            'print_r array cast' => print_r((array) $pending, true),
+            'var_export' => var_export($pending, true),
+        ];
+        foreach ($outputs as $name => $out) {
+            self::assertStringNotContainsString(self::WEIRD_TOKEN, $out, $name);
+            self::assertStringNotContainsString('a%2Fb%3Fc%23d', $out, $name);
+        }
+
+        $pending->wait();
+    }
+
+    public function testClosureIsReleasedAfterFirstWait(): void
+    {
+        $finish = new \ReflectionProperty(PendingSend::class, 'finish');
+        $ok = $this->transport($this->response('ok'))->start(self::TOKEN, []);
+        $failed = $this->transport($this->response('server'))->start(self::TOKEN, []);
+
+        self::assertNotNull($finish->getValue($ok));
+        $ok->wait();
+        self::assertNull($finish->getValue($ok));
+
+        try {
+            $failed->wait();
+        } catch (TransportException) {
+        }
+        self::assertNull($finish->getValue($failed));
+    }
+
+    public function testThrowExceptionOverrideAppliesToWaitAndPost(): void
+    {
+        $http = new MockHttpClient(static fn (): MockResponse => new MockResponse('', ['http_code' => 503]));
+        $transport = new class ($http, 'https://beeperbz.example.com') extends HttpTransport {
+            protected function throwException(int $status): never
+            {
+                throw new \DomainException('custom ' . $status);
+            }
+        };
+
+        foreach ([fn () => $transport->start(self::TOKEN, [])->wait(), fn () => $transport->post(self::TOKEN, [])] as $call) {
+            try {
+                $call();
+                self::fail('Expected DomainException');
+            } catch (\DomainException $e) {
+                self::assertSame('custom 503', $e->getMessage());
+            }
+        }
     }
 
     private function response(string $kind): MockResponse
