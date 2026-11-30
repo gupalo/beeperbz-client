@@ -12,11 +12,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `PendingSend` and `BeeperbzClient::sendAsync()`, `sendRichAsync()` and `sendMessageAsync()`: start a
   request and read the result later with `wait()`. An unwaited handle is checked and logged when it
   is destroyed.
-- `DeferredBeeperbzClient`: queues sends and fires them together on `flush()`, which throws
-  `Exception\DeferredSendException` (see `getFailures()`) after attempting every send.
+  Argument errors are thrown by the `…Async()` call, not by `wait()`. A discarded handle waits at once
+  in its destructor; there is no fire-and-forget.
+- `DeferredBeeperbzClient`: queues sends and fires them together on `flush()` (or `reset()`, for
+  `kernel.reset`), which throws `Exception\DeferredSendException` (see `getFailures()`) after
+  attempting every send. Concurrent sends may reach the chat out of order.
 - `Monolog\BeeperbzHandler`: buffers records (default level `Error`, at most 10 per message) and sends
-  one message per flush, close or reset. Send failures are swallowed. Monolog stays optional
-  (`suggest`).
+  one message per flush, close or reset. PSR-3 placeholders are interpolated, invalid UTF-8 is
+  scrubbed and record lines are capped at 500 characters. Send failures are swallowed. Monolog stays
+  optional (`suggest`).
+
+### Security
+- Tokens are kept as `\SensitiveParameterValue` inside the handler, the deferred queue and pending
+  sends, and the response is hidden from stack-trace arguments, so no dump or trace shows the token.
 
 ## [1.2] - 2026-11-30
 

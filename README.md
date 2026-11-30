@@ -121,6 +121,19 @@ $b->wait(); // throws RateLimitedException / TransportException on failure
 Failures are logged once, at `warning`, by the transport. A `PendingSend` that is never waited on is
 checked when it is destroyed: a failure is logged and is not thrown.
 
+There is no fire-and-forget. Keep the handle and call `wait()` later. A discarded handle, such as
+`$client->sendAsync($token, 'x');` as a bare statement, is destroyed at once, and its destructor
+waits for the response right there, so the call blocks like `send()`. To send after the response has
+gone to the user, use the deferred client below.
+
+Argument errors are thrown by `sendAsync()` itself, not by `wait()`: an `\InvalidArgumentException`
+for an empty or dot-segment token, an invalid base URL or a payload that cannot be encoded. A
+transport failure that the HTTP client reports while starting the request (for example a host
+blocked by `NoPrivateNetworkHttpClient`) is also thrown by `sendAsync()`, as a `TransportException`.
+
+Concurrent sends can reach the chat out of order. Where order matters, use the blocking methods or
+wait for one send before starting the next.
+
 #### Deferred client
 
 `DeferredBeeperbzClient` implements `BeeperbzClientInterface`, so it can replace the client where
@@ -145,7 +158,9 @@ try {
 ```
 
 `flush()` always attempts every queued send, then throws one `DeferredSendException` (a
-`BeeperbzException`). `count($deferred)` is the number of queued sends.
+`BeeperbzException`). `count($deferred)` is the number of queued sends. `reset()` does the same as
+`flush()`, under the name long-running runtimes call between jobs. The sends overlap, so they can
+reach the chat out of order; send directly with `BeeperbzClient` where order matters.
 
 The deferred client has no logger. Its destructor flushes what is left and swallows
 `DeferredSendException`, so call `flush()` explicitly. In Symfony, flush after the response is sent:
@@ -168,6 +183,26 @@ final readonly class FlushBeeperbz
 }
 ```
 
+Register the services explicitly. Pass the inner client to the deferred one by its id: if you alias
+`BeeperbzClientInterface` to the deferred client, autowiring would otherwise inject the deferred client
+into itself (a circular reference).
+
+```yaml
+services:
+    Gupalo\BeeperbzClient\BeeperbzClient:
+        factory: [Gupalo\BeeperbzClient\BeeperbzClient, create]
+        arguments:
+            $baseUrl: '%env(BEEPERBZ_BASE_URL)%'
+            $logger: '@?logger' # optional
+
+    Gupalo\BeeperbzClient\DeferredBeeperbzClient:
+        arguments:
+            $client: '@Gupalo\BeeperbzClient\BeeperbzClient'
+
+    # optional: type-hint the interface and get the deferred client
+    Gupalo\BeeperbzClient\BeeperbzClientInterface: '@Gupalo\BeeperbzClient\DeferredBeeperbzClient'
+```
+
 For console commands, listen to `console.terminate` the same way:
 
 ```php
@@ -186,6 +221,42 @@ final readonly class FlushBeeperbzOnConsoleTerminate
         $this->beeperbz->flush();
     }
 }
+```
+
+`kernel.terminate` and `console.terminate` do not fire per message in a long-running worker
+(`messenger:consume`, RoadRunner or FrankenPHP worker mode), so the queue would only go out when the
+worker stops. Flush after every Messenger message:
+
+```php
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
+
+final readonly class FlushBeeperbzAfterMessage
+{
+    public function __construct(private DeferredBeeperbzClient $beeperbz)
+    {
+    }
+
+    #[AsEventListener(WorkerMessageHandledEvent::class)]
+    #[AsEventListener(WorkerMessageFailedEvent::class)]
+    public function onMessage(): void
+    {
+        $this->beeperbz->flush();
+    }
+}
+```
+
+Or tag the service with `kernel.reset` and Symfony's services resetter calls `reset()` (which
+flushes) between messages and, in worker mode, between requests:
+
+```yaml
+services:
+    Gupalo\BeeperbzClient\DeferredBeeperbzClient:
+        arguments:
+            $client: '@Gupalo\BeeperbzClient\BeeperbzClient'
+        tags:
+            - { name: kernel.reset, method: reset }
 ```
 
 ### Monolog handler
@@ -224,11 +295,19 @@ services:
             $token: '%env(BEEPERBZ_ALERTS_TOKEN)%'
 ```
 
+`$client` is set explicitly to the plain `BeeperbzClient` service (registered with the `create`
+factory, as in the deferred client section above), so it does not pick up a `DeferredBeeperbzClient`
+that the interface may be aliased to.
+
 Behaviour:
 
 - The default level is `Error`. Pass a level as the third argument to change it.
-- The handler buffers records and sends one message per flush, close or reset. Monolog calls
-  `reset()` between requests and jobs in long-running workers, and `close()` at shutdown.
+- The handler buffers records and sends one message per flush, close or reset. Under PHP-FPM it
+  sends at the end of the request, from `close()` or its destructor at shutdown. `reset()` is only
+  called by Symfony's services resetter in long-running runtimes (Messenger workers, RoadRunner or
+  FrankenPHP worker mode), between messages or requests.
+- PSR-3 placeholders such as `{class}` are filled in from the record context. Invalid UTF-8 is
+  replaced, and each record line is cut to 500 characters, so one bad record cannot stop the alert.
 - A message carries at most 10 records (`$maxRecords`) plus a `+N more` line.
 - Record text goes into a fenced code block, because the server has no escape syntax yet.
 - Send failures are swallowed silently: an alert must never break the application or log back into
