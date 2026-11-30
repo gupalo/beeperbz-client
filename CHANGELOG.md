@@ -6,6 +6,14 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.0] - 2026-11-30
+
+First stable release: the public API of 0.1 is now covered by semantic versioning. No API changes.
+
+### Added
+- `composer test`, `composer phpstan` and `composer coverage-check` scripts.
+- CI line-coverage gate (50%), and superseded CI runs are cancelled.
+
 ## [0.1] - 2026-11-30
 
 ### Added
