@@ -24,6 +24,9 @@
         "monolog/monolog": "^3.0",
         "phpunit/phpunit": "^13.0"
     },
+    "suggest": {
+        "monolog/monolog": "^3.0, for Monolog\\BeeperbzHandler (log alerts to chat)"
+    },
     "autoload": {
         "psr-4": {
             "Gupalo\\BeeperbzClient\\": "src/"
