@@ -4,3 +4,7 @@
 /.phpunit.result.cache
 /.env.local
 /var/
+/CLAUDE.local.md
+/.superpowers/
+/.remember/
+/.claude/settings.local.json
