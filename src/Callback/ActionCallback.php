@@ -6,11 +6,8 @@ namespace Gupalo\BeeperbzClient\Callback;
 
 /**
  * An app action click as POSTed by the server. Get it from `CallbackVerifier::parse()` to have it
- * verified; `fromJson()` alone does not verify. Unknown JSON fields are ignored.
- *
- * Labels sent via rich markup (`toMarkup()`/`sendRich`) may arrive in `label` with backslash escapes on
- * current servers; JSON messages (`sendMessage`) deliver the label as written. Prefer the JSON builder
- * when the label matters.
+ * verified; `fromJson()` alone does not verify. Unknown JSON fields are ignored. `label` is the plain
+ * text the clicker saw (markup escapes removed).
  */
 final readonly class ActionCallback
 {

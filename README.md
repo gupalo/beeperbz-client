@@ -166,9 +166,7 @@ For `sendRich`, `Button::toMarkup()` gives the rich-markup form, such as `[Ack](
 delimiters, and whitespace in the label (newlines included) collapses to one space. The label escaping
 assumes `InlineSyntax::Markdown` (the default); with `Mrkdwn` the server keeps the backslashes.
 
-Labels sent via rich markup (`toMarkup()`/`sendRich`) may arrive in the callback `label` with backslash
-escapes on current servers; JSON messages (`sendMessage`) deliver the label as written. Prefer the JSON
-builder when the label matters.
+The callback `label` is the plain text the clicker saw, whether the button was sent as markup or JSON.
 
 ### Async sending
 

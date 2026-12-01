@@ -6,6 +6,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.8] - 2026-12-01
+
+### Changed
+- Docs: dropped the 1.7 caveat that labels of buttons sent as rich markup reach the callback `label`
+  with backslash escapes. The server now stores the plain label, the same text the clicker saw.
+  Buttons on messages sent before that server fix keep their old labels.
+
 ## [1.7] - 2026-12-01
 
 ### Added
