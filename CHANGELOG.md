@@ -6,6 +6,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.7] - 2026-12-01
+
+### Added
+- Action buttons: `Button::ack()`, `Button::snooze(SnoozePeriod)`, `Button::reply()` (Slack only) and
+  `Button::app($text, $payload)`, plus the `SnoozePeriod` enum. `Button::toMarkup()` gives the
+  rich-markup form, with link URLs percent-encoded. An invalid `app:` payload throws
+  `\InvalidArgumentException`.
+- `Callback\CallbackVerifier` and `Callback\ActionCallback`: verify the HMAC-SHA256 signature and
+  timestamp of an app action callback, parse its JSON body, and build the reply body. Failures throw
+  `Callback\InvalidCallbackException`.
+- Requires a beeperbz server with action buttons (gupalo/beeperbz PR #17).
+
 ## [1.6] - 2026-12-01
 
 ### Fixed

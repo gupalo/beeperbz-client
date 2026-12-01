@@ -123,6 +123,49 @@ $client->sendMessage($token, Message::create()
 
 Use `->inline(InlineSyntax::Mrkdwn)` to switch inline syntax.
 
+#### Action buttons
+
+Besides link buttons, a button can carry an action. Needs a beeperbz server with action buttons
+(gupalo/beeperbz PR #17).
+
+```php
+use Gupalo\BeeperbzClient\Block\Button;
+use Gupalo\BeeperbzClient\ButtonStyle;
+use Gupalo\BeeperbzClient\Message;
+use Gupalo\BeeperbzClient\SnoozePeriod;
+
+$client->sendMessage($token, Message::create()
+    ->header('Disk almost full')
+    ->buttons(
+        Button::ack(),
+        Button::snooze(SnoozePeriod::OneHour),
+        Button::reply(),
+        Button::app('Restart worker', 'restart:worker-1', ButtonStyle::Danger),
+        Button::link('Logs', 'https://beeperbz.example.com/logs'),
+    )
+    ->fallbackText('Disk almost full'));
+```
+
+| Constructor | Ref | Default label | Effect |
+|---|---|---|---|
+| `Button::ack($text = 'Ack', $style = null)` | `bz:ack` | `Ack` | Acknowledges the message |
+| `Button::snooze(SnoozePeriod $period, $text = null, $style = null)` | `bz:snooze:1h` / `bz:snooze:24h` | `Snooze 1h` / `Snooze 24h` | Holds the token's messages for that long |
+| `Button::reply($text = 'Reply', $style = null)` | `bz:reply` | `Reply` | Slack only: opens a modal, the text is posted as a thread reply. Dropped on Telegram |
+| `Button::app($text, $payload, $style = null)` | `app:<payload>` | the payload | Signed POST to the token's callback URL |
+
+`SnoozePeriod` has `OneHour` (`1h`) and `OneDay` (`24h`). An empty or blank label falls back to the
+default. An `app:` payload is an identifier of 1-64 characters from `A-Z a-z 0-9 . _ : -`; anything
+else throws `\InvalidArgumentException`.
+
+The server renders an invalid ref, or an `app:` button on a token without a callback URL, as plain
+label text. Ack and app buttons are decisive: the first decisive click wins, then the action buttons
+disappear (link buttons stay) and the message gets a status line. Set the callback URL and secret in
+the beeperbz admin (see [Handling app callbacks](#handling-app-callbacks)).
+
+For `sendRich`, `Button::toMarkup()` gives the rich-markup form, such as `[Ack](bz:ack){button}` or
+`[Restart worker](app:restart:worker-1){button danger}`. Link URLs are percent-encoded for markup
+delimiters.
+
 ### Async sending
 
 `sendAsync()`, `sendRichAsync()` and `sendMessageAsync()` (on `BeeperbzClient`, not on the interface)
@@ -424,6 +467,55 @@ self-contained code blocks. Up to 3
 previous exceptions are listed as `Caused by:` lines. Text is scrubbed of invalid UTF-8 and each line
 is cut to 500 characters. Traces can contain file paths and argument values, so send them only to a
 chat your team may see.
+
+### Handling app callbacks
+
+A click on an `Button::app()` button makes the server POST JSON to the callback URL of the token.
+Verify it with `CallbackVerifier` and the secret from the beeperbz admin (Tokens, edit, Callback; the
+secret can be regenerated there). Plain PHP, no framework:
+
+```php
+use Gupalo\BeeperbzClient\Callback\ActionCallback;
+use Gupalo\BeeperbzClient\Callback\CallbackVerifier;
+use Gupalo\BeeperbzClient\Callback\InvalidCallbackException;
+
+$verifier = new CallbackVerifier((string) getenv('BEEPERBZ_CALLBACK_SECRET')); // e.g. sXXXXXXXXX
+
+try {
+    $callback = $verifier->parse(
+        (string) file_get_contents('php://input'), // the raw body, byte for byte
+        $_SERVER['HTTP_X_BEEPER_TIMESTAMP'] ?? null,
+        $_SERVER['HTTP_X_BEEPER_SIGNATURE'] ?? null,
+    );
+} catch (InvalidCallbackException) {
+    http_response_code(401);
+    exit;
+}
+
+if ($callback->action === 'restart:worker-1') {
+    // do the work: fast and idempotent
+}
+
+header('Content-Type: application/json');
+echo ActionCallback::reply('Restarted by '.$callback->userName);
+```
+
+`parse()` returns an `ActionCallback` with `action` (the payload), `label`, `messageId`, `messageText`,
+`platform`, `userId`, `userName`, `tokenName` and `clickedAt` (`DateTimeImmutable`). It throws
+`InvalidCallbackException` with the message `invalid signature`, `timestamp outside the allowed window`
+or `malformed body: <field>`; the message never contains the secret, signature or body. `verify()`
+returns a bool instead. The signature is `v1=` plus the HMAC-SHA256 of `v1:{timestamp}:{rawBody}`; the
+timestamp must be within `$tolerance` seconds (default 300) of now. The constructor throws
+`\InvalidArgumentException` for an empty secret or a negative tolerance.
+
+Delivery contract:
+
+- One POST per decisive click, 10 s timeout, never retried: keep the handler fast and idempotent.
+- Redirects are not followed.
+- Any 2xx marks the action done. An optional reply body, `{"text":"..."}` (`application/json`) or
+  `text/plain`, is trimmed, cut to 300 characters, may use inline Markdown and replaces the status line.
+- A non-2xx, a timeout or no response is shown as `outcome unknown (...)` and is final. If the URL is
+  unreachable, the buttons come back.
 
 ## Command line
 
