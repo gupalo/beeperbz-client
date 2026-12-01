@@ -336,7 +336,10 @@ Behaviour:
 - PSR-3 placeholders such as `{class}` are filled in from the record context. Invalid UTF-8 is
   replaced, and each record line is cut to 500 characters, so one bad record cannot stop the alert.
 - A message carries at most 10 records (`$maxRecords`) plus a `+N more` line.
-- Record text goes into a fenced code block, because the server has no escape syntax yet.
+- Record text goes into fenced code blocks, kept as written. The header (unless you pass `$title`)
+  and the `Channel` field are log text too, so they are escaped with `Markup::escape()`. A `$title`
+  is used as written, so it may contain markup. Long batches are split into several code blocks of
+  at most 2 900 Slack characters each, so the server never cuts a block in the middle.
 - Send failures are swallowed silently: an alert must never break the application or log back into
   the handler.
 - Use a plain `BeeperbzClient` with it, not a `DeferredBeeperbzClient`. The handler sends once per
@@ -413,9 +416,11 @@ try {
 }
 ```
 
-The header is `$title`, or `ShortClass: message` (collapsed to one line, cut to 150 characters).
-Fields: `Exception` (class), `Location` (`file:line`) and `Code` when it is not 0. The section is a code
-block with the full message and the trace, capped at 15 lines plus `… N more frames`. Up to 3
+The header is `$title` (used as written), or `ShortClass: message` (collapsed to one line, cut to 150
+characters, escaped with `Markup::escape()`). Fields: `Exception` (class), `Location` (`file:line`) and
+`Code` when it is not 0, all escaped. The code block holds the message (up to 20 lines plus `… N more
+lines`) and the trace (up to 15 lines plus `… N more frames`). A long one is split into several
+self-contained code blocks. Up to 3
 previous exceptions are listed as `Caused by:` lines. Text is scrubbed of invalid UTF-8 and each line
 is cut to 500 characters. Traces can contain file paths and argument values, so send them only to a
 chat your team may see.

@@ -6,6 +6,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.6] - 2026-12-01
+
+### Fixed
+- `Monolog\BeeperbzHandler` and `Message::fromThrowable()`: header and field text taken from logs or
+  exceptions is escaped with `Markup::escape()`, so `*`, `_`, `[x](url)` and the like show as written.
+  `$title` is still used as written, and the plain fallback text is unchanged.
+- Long record lists and traces are split into several self-contained fenced sections of at most
+  2 900 Slack characters, counting the `&`, `<` and `>` entities. Before, the server split one long
+  section at a line break without knowing about fences, which broke the code block on Slack.
+- `Message::fromThrowable()` caps the message at 20 lines (`… N more lines`).
+
 ## [1.5] - 2026-12-01
 
 ### Added

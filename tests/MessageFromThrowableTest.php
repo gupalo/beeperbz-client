@@ -16,10 +16,10 @@ final class MessageFromThrowableTest extends TestCase
         $a = Message::fromThrowable($e)->toArray();
 
         self::assertSame('RuntimeException: conn refused', $a['text']);
-        self::assertSame(['type' => 'header', 'text' => 'RuntimeException: conn refused'], $a['blocks'][0]);
+        self::assertSame(['type' => 'header', 'text' => 'RuntimeException\\: conn refused'], $a['blocks'][0]);
         self::assertSame('fields', $a['blocks'][1]['type']);
         self::assertSame(
-            ['Exception' => 'RuntimeException', 'Location' => __FILE__ . ':' . $e->getLine(), 'Code' => 42],
+            ['Exception' => 'RuntimeException', 'Location' => Markup::escape(__FILE__ . ':' . $e->getLine()), 'Code' => 42],
             (array) $a['blocks'][1]['items'],
         );
     }
@@ -56,7 +56,7 @@ final class MessageFromThrowableTest extends TestCase
         self::assertStringStartsWith("```\nline1\nline2 ", $section);
         self::assertStringEndsWith("\n```", $section);
         self::assertStringContainsString('#0 ', $section);
-        self::assertLessThanOrEqual(150, mb_strlen($a['blocks'][0]['text']));
+        self::assertLessThanOrEqual(150, mb_strlen($a['text']));
         self::assertStringNotContainsString("\n", $a['blocks'][0]['text']);
     }
 
@@ -72,7 +72,10 @@ final class MessageFromThrowableTest extends TestCase
             $deep(20);
         } catch (\RuntimeException $e) {
         }
-        $section = Message::fromThrowable($e)->toArray()['blocks'][2]['text'];
+        $section = implode("\n", array_column(array_filter(
+            Message::fromThrowable($e)->toArray()['blocks'],
+            static fn (array $b): bool => $b['type'] === 'section',
+        ), 'text'));
 
         self::assertSame(15, preg_match_all('/^#\d+ /m', $section));
         self::assertMatchesRegularExpression('/… \d+ more frames/', $section);
@@ -109,5 +112,52 @@ final class MessageFromThrowableTest extends TestCase
 
         self::assertStringContainsString("a'''b", $a['blocks'][2]['text']);
         self::assertNotFalse(json_encode($a, JSON_THROW_ON_ERROR));
+    }
+
+    public function testUntrustedTextInHeaderAndFieldsIsEscaped(): void
+    {
+        $e = new \DomainException('bad *value* for [link](https://beeperbz.example.com)');
+        $a = Message::fromThrowable($e)->toArray();
+
+        self::assertSame(Markup::escape('DomainException: bad *value* for [link](https://beeperbz.example.com)'), $a['blocks'][0]['text']);
+        self::assertSame('DomainException: bad *value* for [link](https://beeperbz.example.com)', $a['text'], 'fallback stays plain');
+        self::assertSame(Markup::escape(\DomainException::class), ((array) $a['blocks'][1]['items'])['Exception']);
+    }
+
+    public function testTitleIsUsedAsWritten(): void
+    {
+        $a = Message::fromThrowable(new \RuntimeException('x'), 'Prod **api**')->toArray();
+
+        self::assertSame('Prod **api**', $a['blocks'][0]['text']);
+    }
+
+    public function testLongMessageSplitsIntoSelfContainedFencedSections(): void
+    {
+        $e = new \RuntimeException(implode("\n", array_fill(0, 18, str_repeat('<', 450))));
+        $sections = array_values(array_filter(
+            Message::fromThrowable($e)->toArray()['blocks'],
+            static fn (array $b): bool => $b['type'] === 'section',
+        ));
+
+        self::assertGreaterThan(1, count($sections));
+        foreach ($sections as $section) {
+            self::assertIsString($section['text']);
+            self::assertStringStartsWith("```\n", $section['text']);
+            self::assertStringEndsWith("\n```", $section['text']);
+            self::assertSame(2, substr_count($section['text'], '```'));
+        }
+    }
+
+    public function testMessageCappedAt20Lines(): void
+    {
+        $e = new \RuntimeException(implode("\n", array_map(static fn (int $i): string => "m$i", range(1, 30))));
+        $text = implode("\n", array_column(array_filter(
+            Message::fromThrowable($e)->toArray()['blocks'],
+            static fn (array $b): bool => $b['type'] === 'section',
+        ), 'text'));
+
+        self::assertStringContainsString("m20\n", $text);
+        self::assertStringNotContainsString('m21', $text);
+        self::assertStringContainsString('… 10 more lines', $text);
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gupalo\BeeperbzClient\Tests\Monolog;
 
 use Gupalo\BeeperbzClient\Exception\TransportException;
+use Gupalo\BeeperbzClient\Markup;
 use Gupalo\BeeperbzClient\Message;
 use Gupalo\BeeperbzClient\Monolog\BeeperbzHandler;
 use Gupalo\BeeperbzClient\Testing\InMemoryBeeperbzClient;
@@ -107,7 +108,7 @@ final class BeeperbzHandlerTest extends TestCase
 
         $data = $this->sentArray();
         self::assertSame('CRITICAL: db down', $data['text']);
-        self::assertSame('CRITICAL: db down', $this->blocks('header')[0]['text']);
+        self::assertSame('CRITICAL\\: db down', $this->blocks('header')[0]['text']);
         self::assertEquals(
             ['Channel' => 'app', 'Level' => 'CRITICAL', 'Records' => 2],
             (array) $this->blocks('fields')[0]['items'],
@@ -170,10 +171,11 @@ final class BeeperbzHandlerTest extends TestCase
         $handler->handle($this->record(Level::Error, str_repeat('é', 400)));
         $handler->flush();
 
-        $header = $this->blocks('header')[0]['text'];
+        $header = $this->sentArray()['text'];
         self::assertIsString($header);
         self::assertLessThanOrEqual(150, mb_strlen($header));
         self::assertStringStartsWith('ERROR: é', $header);
+        self::assertStringStartsWith('ERROR\\: é', (string) $this->blocks('header')[0]['text']);
     }
 
     public function testPsrPlaceholdersAreInterpolated(): void
@@ -182,7 +184,7 @@ final class BeeperbzHandlerTest extends TestCase
         $handler->handle($this->record(Level::Error, 'Error {class}', context: ['class' => 'Foo']));
         $handler->flush();
 
-        self::assertSame('ERROR: Error Foo', $this->blocks('header')[0]['text']);
+        self::assertSame('ERROR\\: Error Foo', $this->blocks('header')[0]['text']);
         $text = $this->blocks('section')[0]['text'];
         self::assertIsString($text);
         self::assertStringContainsString('ERROR Error Foo', $text);
@@ -200,7 +202,7 @@ final class BeeperbzHandlerTest extends TestCase
         $handler->handle($this->record(Level::Error, 'Error {obj}', context: ['obj' => $bad]));
         $handler->flush();
 
-        self::assertSame('ERROR: Error {obj}', $this->blocks('header')[0]['text']);
+        self::assertSame(Markup::escape('ERROR: Error {obj}'), $this->blocks('header')[0]['text']);
     }
 
     public function testInvalidUtf8StillSendsEncodableMessage(): void
@@ -230,17 +232,37 @@ final class BeeperbzHandlerTest extends TestCase
         }
         $handler->flush();
 
-        $text = $this->blocks('section')[0]['text'];
-        self::assertIsString($text);
-        self::assertStringStartsWith("```\n", $text);
-        self::assertStringEndsWith("\n```", $text);
-        $lines = explode("\n", substr($text, 4, -4));
+        $lines = [];
+        foreach ($this->blocks('section') as $section) {
+            $text = $section['text'];
+            self::assertIsString($text);
+            self::assertStringStartsWith("```\n", $text);
+            self::assertStringEndsWith("\n```", $text);
+            self::assertLessThanOrEqual(2900, mb_strlen($text));
+            array_push($lines, ...explode("\n", substr($text, 4, -4)));
+        }
         self::assertCount(20, $lines);
         foreach ($lines as $line) {
             self::assertLessThanOrEqual(500, mb_strlen($line));
             self::assertStringEndsWith('…', $line);
+            self::assertTrue(mb_check_encoding($line, 'UTF-8'));
         }
-        self::assertTrue(mb_check_encoding($text, 'UTF-8'));
+    }
+
+    public function testLogTextInHeaderAndChannelIsEscapedTitleIsNot(): void
+    {
+        $handler = $this->handler();
+        $handler->handle($this->record(Level::Error, 'bad *value* in [x](https://beeperbz.example.com)', channel: 'app_*'));
+        $handler->flush();
+
+        self::assertSame(Markup::escape('ERROR: bad *value* in [x](https://beeperbz.example.com)'), $this->blocks('header')[0]['text']);
+        self::assertSame('ERROR: bad *value* in [x](https://beeperbz.example.com)', $this->sentArray()['text'], 'fallback stays plain');
+        self::assertSame(Markup::escape('app_*'), ((array) $this->blocks('fields')[0]['items'])['Channel']);
+
+        $titled = new BeeperbzHandler($this->client, self::TOKEN, title: 'Prod **api**');
+        $titled->handle($this->record(Level::Error, 'x'));
+        $titled->flush();
+        self::assertSame('Prod **api**', $this->sentArray(1)['blocks'][0]['text']);
     }
 
     public function testThrowingClientIsSwallowed(): void

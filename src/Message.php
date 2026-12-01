@@ -18,6 +18,7 @@ use Gupalo\BeeperbzClient\Internal\Text;
 /** Immutable builder for a JSON block message; every method returns a new instance. */
 final readonly class Message
 {
+    private const MESSAGE_LINES = 20;
     private const TRACE_FRAMES = 15;
     private const PREVIOUS_MAX = 3;
 
@@ -40,15 +41,21 @@ final readonly class Message
      */
     public static function fromThrowable(\Throwable $e, ?string $title = null): self
     {
-        $header = Text::header($title ?? sprintf('%s: %s', self::shortClass($e), $e->getMessage()));
+        $fallback = Text::header($title ?? sprintf('%s: %s', self::shortClass($e), $e->getMessage()));
+        // The derived header and field values are exception text: escape them so the server shows them as written.
+        $header = $title !== null ? $fallback : Markup::escape($fallback);
 
-        $fields = ['Exception' => $e::class, 'Location' => Text::clean($e->getFile()) . ':' . $e->getLine()];
+        $fields = ['Exception' => Markup::escape($e::class), 'Location' => Markup::escape(Text::clean($e->getFile()) . ':' . $e->getLine())];
         $code = $e->getCode();
         if ($code !== 0 && $code !== '') {
-            $fields['Code'] = $code;
+            $fields['Code'] = is_string($code) ? Markup::escape(Text::clean($code)) : $code;
         }
 
-        $lines = explode("\n", str_replace("\r\n", "\n", Text::clean($e->getMessage())));
+        $messageLines = explode("\n", str_replace("\r\n", "\n", Text::clean($e->getMessage())));
+        $lines = array_slice($messageLines, 0, self::MESSAGE_LINES);
+        if (count($messageLines) > self::MESSAGE_LINES) {
+            $lines[] = sprintf('… %d more lines', count($messageLines) - self::MESSAGE_LINES);
+        }
         $lines[] = '';
         $trace = explode("\n", Text::clean($e->getTraceAsString()));
         foreach (array_slice($trace, 0, self::TRACE_FRAMES) as $frame) {
@@ -58,10 +65,10 @@ final readonly class Message
             $lines[] = sprintf('… %d more frames', count($trace) - self::TRACE_FRAMES);
         }
 
-        $message = self::create()
-            ->header($header)
-            ->fields($fields)
-            ->section(Text::fence(implode("\n", array_map(static fn (string $l): string => Text::cap($l), $lines))));
+        $message = self::create()->header($header)->fields($fields);
+        foreach (Text::fencedSections(array_map(static fn (string $l): string => Text::cap($l), $lines)) as $section) {
+            $message = $message->section($section);
+        }
 
         $previous = $e->getPrevious();
         for ($i = 0; $previous !== null && $i < self::PREVIOUS_MAX; ++$i, $previous = $previous->getPrevious()) {
@@ -76,7 +83,7 @@ final readonly class Message
             $message = $message->context('Caused by: ' . Markup::escape($line));
         }
 
-        return $message->fallbackText($header);
+        return $message->fallbackText($fallback);
     }
 
     public function header(string $text): self

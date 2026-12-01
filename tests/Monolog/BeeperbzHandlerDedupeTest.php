@@ -175,7 +175,7 @@ final class BeeperbzHandlerDedupeTest extends TestCase
         self::assertCount(2, $this->client->getSent());
         $data = $this->sentArray(1);
         self::assertSame('ERROR: B happened', $data['text']);
-        self::assertSame('ERROR: B happened', $this->blocks('header', 1)[0]['text']);
+        self::assertSame('ERROR\\: B happened', $this->blocks('header', 1)[0]['text']);
         self::assertSame(['Channel' => 'app', 'Level' => 'ERROR', 'Records' => 1], $this->fields(1));
         self::assertStringNotContainsString('A happened', json_encode($data, JSON_THROW_ON_ERROR));
     }

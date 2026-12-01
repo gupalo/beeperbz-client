@@ -38,4 +38,37 @@ final class TextTest extends TestCase
         self::assertSame("```\nplain\n```", Text::fence('plain'));
         self::assertSame("```\na'''b\n```", Text::fence('a```b'));
     }
+
+    public function testSlackLengthCountsEntityExpansion(): void
+    {
+        self::assertSame(3, Text::slackLength('abc'));
+        // & -> &amp; (+4), < -> &lt; (+3), > -> &gt; (+3)
+        self::assertSame(1 + 5 + 1 + 4 + 1 + 4, Text::slackLength('a&b<c>'));
+        self::assertSame(2, Text::slackLength('éж'));
+    }
+
+    public function testFencedSectionsKeepsEachSectionWithinBudget(): void
+    {
+        $lines = array_fill(0, 30, str_repeat('<', 400));
+        $sections = Text::fencedSections($lines);
+
+        self::assertGreaterThan(1, count($sections));
+        $rejoined = [];
+        foreach ($sections as $section) {
+            self::assertStringStartsWith("```\n", $section);
+            self::assertStringEndsWith("\n```", $section);
+            self::assertLessThanOrEqual(2900, Text::slackLength($section));
+            foreach (explode("\n", substr($section, 4, -4)) as $line) {
+                $rejoined[] = $line;
+            }
+        }
+        self::assertSame($lines, $rejoined, 'no line is lost, split or reordered');
+    }
+
+    public function testFencedSectionsSmallInput(): void
+    {
+        self::assertSame(["```\na\nb\n```"], Text::fencedSections(['a', 'b']));
+        self::assertSame(["```\na'''b\n```"], Text::fencedSections(['a```b']));
+        self::assertCount(0, Text::fencedSections([]));
+    }
 }

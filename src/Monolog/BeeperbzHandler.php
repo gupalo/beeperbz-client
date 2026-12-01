@@ -6,6 +6,7 @@ namespace Gupalo\BeeperbzClient\Monolog;
 
 use Gupalo\BeeperbzClient\BeeperbzClientInterface;
 use Gupalo\BeeperbzClient\Internal\Text;
+use Gupalo\BeeperbzClient\Markup;
 use Gupalo\BeeperbzClient\Message;
 use Monolog\Handler\AbstractHandler;
 use Monolog\Level;
@@ -188,7 +189,7 @@ final class BeeperbzHandler extends AbstractHandler
 
         return Message::create()
             ->header($header)
-            ->fields(['Channel' => Text::clean($first->channel), 'Records' => $overflow])
+            ->fields(['Channel' => Markup::escape(Text::clean($first->channel)), 'Records' => $overflow])
             ->context(sprintf('+%d more', $overflow))
             ->fallbackText($header);
     }
@@ -207,7 +208,9 @@ final class BeeperbzHandler extends AbstractHandler
         }
         $levelName = strtoupper($highest->getName());
 
-        $header = Text::header($this->title ?? sprintf('%s: %s', $levelName, $first->message));
+        $fallback = Text::header($this->title ?? sprintf('%s: %s', $levelName, $first->message));
+        // A derived header is log text: escape it so the server shows it as written. A title is the app's own markup.
+        $header = $this->title !== null ? $fallback : Markup::escape($fallback);
 
         $lines = [];
         foreach ($groups as $group) {
@@ -228,13 +231,15 @@ final class BeeperbzHandler extends AbstractHandler
 
         $message = Message::create()
             ->header($header)
-            ->fields(['Channel' => Text::clean($first->channel), 'Level' => $levelName, 'Records' => $records])
-            ->section(Text::fence(implode("\n", $lines)));
+            ->fields(['Channel' => Markup::escape(Text::clean($first->channel)), 'Level' => $levelName, 'Records' => $records]);
+        foreach (Text::fencedSections($lines) as $section) {
+            $message = $message->section($section);
+        }
 
         if ($overflow > 0) {
             $message = $message->context(sprintf('+%d more', $overflow));
         }
 
-        return $message->fallbackText($header);
+        return $message->fallbackText($fallback);
     }
 }
