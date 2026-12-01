@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace Gupalo\BeeperbzClient\Tests\Monolog;
 
-use Gupalo\BeeperbzClient\BeeperbzClientInterface;
 use Gupalo\BeeperbzClient\Exception\TransportException;
-use Gupalo\BeeperbzClient\InlineSyntax;
 use Gupalo\BeeperbzClient\Message;
 use Gupalo\BeeperbzClient\Monolog\BeeperbzHandler;
 use Gupalo\BeeperbzClient\Testing\InMemoryBeeperbzClient;
@@ -227,7 +225,8 @@ final class BeeperbzHandlerTest extends TestCase
     {
         $handler = $this->handler();
         for ($i = 0; $i < 10; ++$i) {
-            $handler->handle($this->record(Level::Error, str_repeat('ж', 5000), context: ['exception' => new \RuntimeException(str_repeat('x', 5000))]));
+            // Distinct templates: identical records would be grouped into one line.
+            $handler->handle($this->record(Level::Error, str_repeat('ж', 5000) . $i, context: ['exception' => new \RuntimeException(str_repeat('x', 5000))]));
         }
         $handler->flush();
 
@@ -306,35 +305,5 @@ final class BeeperbzHandlerTest extends TestCase
         $handler = $this->handler();
         $this->expectException(\LogicException::class);
         $handler->__unserialize([]);
-    }
-}
-
-final class CallbackClient implements BeeperbzClientInterface
-{
-    private int $calls = 0;
-
-    public function __construct(public ?\Closure $onSend = null)
-    {
-    }
-
-    public function calls(): int
-    {
-        return $this->calls;
-    }
-
-    public function send(#[\SensitiveParameter] string $token, string $text): void
-    {
-    }
-
-    public function sendRich(#[\SensitiveParameter] string $token, string $markup, InlineSyntax $inline = InlineSyntax::Markdown): void
-    {
-    }
-
-    public function sendMessage(#[\SensitiveParameter] string $token, Message $message): void
-    {
-        ++$this->calls;
-        if ($this->onSend !== null) {
-            ($this->onSend)();
-        }
     }
 }

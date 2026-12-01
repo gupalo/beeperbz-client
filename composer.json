@@ -22,10 +22,12 @@
     "require-dev": {
         "phpstan/phpstan": "^2.1",
         "monolog/monolog": "^3.0",
-        "phpunit/phpunit": "^13.0"
+        "phpunit/phpunit": "^13.0",
+        "psr/simple-cache": "^3.0"
     },
     "suggest": {
-        "monolog/monolog": "^3.0, for Monolog\\BeeperbzHandler (log alerts to chat)"
+        "monolog/monolog": "^3.0, for Monolog\\BeeperbzHandler (log alerts to chat)",
+        "psr/simple-cache": "^3.0, for sharing Monolog\\BeeperbzHandler repeat suppression across processes"
     },
     "autoload": {
         "psr-4": {

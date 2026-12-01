@@ -11,19 +11,26 @@ use Monolog\Handler\AbstractHandler;
 use Monolog\Level;
 use Monolog\LogRecord;
 use Monolog\Processor\PsrLogMessageProcessor;
+use Psr\SimpleCache\CacheInterface;
 
 /**
  * Buffers records at or above a level and sends them as one summary message on flush(), close()
  * or reset(). PSR-3 {placeholders} are interpolated, invalid UTF-8 is scrubbed and each record line
  * is capped. Send failures are swallowed: an alert must never break (or log into) the app.
+ *
+ * Repeats (same channel, level, message template and exception class/location) are grouped into
+ * one line with a count, and a group already sent within $dedupeTtl seconds is suppressed and
+ * counted instead. The window lives in $cache (PSR-16) when given, otherwise in this instance.
+ * $dedupeTtl = 0 turns suppression off; grouping is always on.
  */
 final class BeeperbzHandler extends AbstractHandler
 {
-    /** @var list<LogRecord> */
+    /** @var array<string, array{record: LogRecord, count: int, last: \DateTimeImmutable}> keyed by dedupe key */
     private array $buffer = [];
     private int $total = 0;
     private bool $sending = false;
     private readonly int $maxRecords;
+    private readonly DedupeStore $store;
     /** Wrapped so var_export(), (array) casts and dumpers never show it; unwrapped only at send time. */
     private readonly \SensitiveParameterValue $token;
     private readonly PsrLogMessageProcessor $interpolator;
@@ -35,11 +42,14 @@ final class BeeperbzHandler extends AbstractHandler
         bool $bubble = true,
         int $maxRecords = 10,
         private readonly ?string $title = null,
+        ?CacheInterface $cache = null,
+        private readonly int $dedupeTtl = 300,
     ) {
         parent::__construct($level, $bubble);
         $this->token = new \SensitiveParameterValue($token);
         $this->interpolator = new PsrLogMessageProcessor();
         $this->maxRecords = max(1, $maxRecords);
+        $this->store = $cache !== null ? new Psr16DedupeStore($cache) : new ArrayDedupeStore();
     }
 
     public function handle(LogRecord $record): bool
@@ -53,13 +63,17 @@ final class BeeperbzHandler extends AbstractHandler
         }
 
         ++$this->total;
-        if (count($this->buffer) < $this->maxRecords) {
+        $key = self::dedupeKey($record);
+        if (isset($this->buffer[$key])) {
+            ++$this->buffer[$key]['count'];
+            $this->buffer[$key]['last'] = $record->datetime;
+        } elseif (count($this->buffer) < $this->maxRecords) {
             try {
                 $record = ($this->interpolator)($record);
             } catch (\Throwable) {
                 // A context value whose __toString() throws: keep the raw message rather than break the app.
             }
-            $this->buffer[] = $record;
+            $this->buffer[$key] = ['record' => $record, 'count' => 1, 'last' => $record->datetime];
         }
 
         return false === $this->bubble;
@@ -71,8 +85,8 @@ final class BeeperbzHandler extends AbstractHandler
             return;
         }
 
-        $records = $this->buffer;
-        $total = $this->total;
+        $groups = $this->buffer;
+        $overflow = $this->total - array_sum(array_column($groups, 'count'));
         $this->buffer = [];
         $this->total = 0;
 
@@ -80,7 +94,41 @@ final class BeeperbzHandler extends AbstractHandler
         try {
             /** @var string $token */
             $token = $this->token->getValue();
-            $this->client->sendMessage($token, $this->buildMessage($records, $total));
+            $entryTtl = max($this->dedupeTtl * 2, 3600);
+            if ($this->store instanceof ArrayDedupeStore) {
+                $this->store->prune();
+            }
+
+            $sent = [];
+            foreach ($groups as $key => $group) {
+                $suppressed = 0;
+                if ($this->dedupeTtl > 0) {
+                    $cacheKey = 'beeperbz.' . hash('sha256', $token . "\0" . $key);
+                    $now = $group['last']->getTimestamp();
+                    $entry = $this->store->get($cacheKey);
+                    if ($entry !== null && $now - $entry['sentAt'] >= 0 && $now - $entry['sentAt'] < $this->dedupeTtl) {
+                        $this->store->set($cacheKey, ['sentAt' => $entry['sentAt'], 'suppressed' => $entry['suppressed'] + $group['count']], $entryTtl);
+                        continue;
+                    }
+                    $suppressed = $entry['suppressed'] ?? 0;
+                    $group['cacheKey'] = $cacheKey;
+                    $group['now'] = $now;
+                }
+                $group['suppressed'] = $suppressed;
+                $sent[] = $group;
+            }
+            if ($sent === []) {
+                return;
+            }
+
+            $this->client->sendMessage($token, $this->buildMessage($sent, $overflow));
+
+            // Only a send that returned starts a quiet window.
+            foreach ($sent as $group) {
+                if (isset($group['cacheKey'], $group['now'])) {
+                    $this->store->set($group['cacheKey'], ['sentAt' => $group['now'], 'suppressed' => 0], $entryTtl);
+                }
+            }
         } catch (\Throwable) {
             // Swallowed on purpose: no rethrow, and no logging that could feed back into this handler.
         } finally {
@@ -116,22 +164,44 @@ final class BeeperbzHandler extends AbstractHandler
         throw new \LogicException('BeeperbzHandler cannot be unserialized.');
     }
 
-    /** @param non-empty-list<LogRecord> $records */
-    private function buildMessage(array $records, int $total): Message
+    /** channel | LEVEL | raw template | exception class | exception file:line */
+    private static function dedupeKey(LogRecord $record): string
     {
-        $highest = $records[0]->level;
-        foreach ($records as $record) {
-            if ($record->level->value > $highest->value) {
-                $highest = $record->level;
+        $exception = $record->context['exception'] ?? null;
+        $location = $exception instanceof \Throwable
+            ? [$exception::class, $exception->getFile() . ':' . $exception->getLine()]
+            : ['', ''];
+
+        return implode('|', [$record->channel, strtoupper($record->level->getName()), $record->message, ...$location]);
+    }
+
+    /** @param non-empty-list<array{record: LogRecord, count: int, suppressed: int}> $groups */
+    private function buildMessage(array $groups, int $overflow): Message
+    {
+        $first = $groups[0]['record'];
+        $highest = $first->level;
+        $records = $overflow;
+        foreach ($groups as $group) {
+            if ($group['record']->level->value > $highest->value) {
+                $highest = $group['record']->level;
             }
+            $records += $group['count'];
         }
         $levelName = strtoupper($highest->getName());
 
-        $header = Text::header($this->title ?? sprintf('%s: %s', $levelName, $records[0]->message));
+        $header = Text::header($this->title ?? sprintf('%s: %s', $levelName, $first->message));
 
         $lines = [];
-        foreach ($records as $record) {
-            $lines[] = Text::cap(sprintf('%s %s %s', $record->datetime->format('H:i:s'), strtoupper($record->level->getName()), Text::clean($record->message)));
+        foreach ($groups as $group) {
+            $record = $group['record'];
+            $line = Text::cap(sprintf('%s %s %s', $record->datetime->format('H:i:s'), strtoupper($record->level->getName()), Text::clean($record->message)));
+            if ($group['count'] > 1) {
+                $line .= sprintf(' (×%d)', $group['count']);
+            }
+            if ($group['suppressed'] > 0) {
+                $line .= sprintf(' (+%d repeats suppressed)', $group['suppressed']);
+            }
+            $lines[] = $line;
             $exception = $record->context['exception'] ?? null;
             if ($exception instanceof \Throwable) {
                 $lines[] = Text::cap(Text::clean($exception::class . ': ' . $exception->getMessage()));
@@ -140,11 +210,11 @@ final class BeeperbzHandler extends AbstractHandler
 
         $message = Message::create()
             ->header($header)
-            ->fields(['Channel' => Text::clean($records[0]->channel), 'Level' => $levelName, 'Records' => $total])
+            ->fields(['Channel' => Text::clean($first->channel), 'Level' => $levelName, 'Records' => $records])
             ->section(Text::fence(implode("\n", $lines)));
 
-        if ($total > count($records)) {
-            $message = $message->context(sprintf('+%d more', $total - count($records)));
+        if ($overflow > 0) {
+            $message = $message->context(sprintf('+%d more', $overflow));
         }
 
         return $message->fallbackText($header);
