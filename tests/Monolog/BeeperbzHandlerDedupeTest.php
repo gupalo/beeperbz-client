@@ -192,13 +192,15 @@ final class BeeperbzHandlerDedupeTest extends TestCase
 
         self::assertCount(2, $cache->items);
         foreach ($cache->items as $key => $entry) {
-            self::assertMatchesRegularExpression('/^beeperbz\.[0-9a-f]{64}$/', $key);
+            self::assertMatchesRegularExpression('/^beeperbz\.[0-9a-f]{48}$/', $key);
+            self::assertLessThanOrEqual(64, strlen($key));
+            self::assertMatchesRegularExpression('/^[A-Za-z0-9_.]+$/', $key);
             self::assertStringNotContainsString(self::TOKEN, $key);
             self::assertStringNotContainsString('tYYYYYYYYY', $key);
             self::assertIsArray($entry);
             self::assertSame(['sentAt', 'suppressed'], array_keys($entry));
         }
-        $expected = 'beeperbz.' . hash('sha256', self::TOKEN . "\0" . 'app|ERROR|Order {id} failed||');
+        $expected = 'beeperbz.' . substr(hash('sha256', self::TOKEN . "\0" . 'app|ERROR|Order {id} failed||'), 0, 48);
         self::assertSame(['sentAt' => strtotime('2026-01-02 10:00:00'), 'suppressed' => 1], $cache->items[$expected]);
     }
 

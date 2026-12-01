@@ -103,7 +103,8 @@ final class BeeperbzHandler extends AbstractHandler
             foreach ($groups as $key => $group) {
                 $suppressed = 0;
                 if ($this->dedupeTtl > 0) {
-                    $cacheKey = 'beeperbz.' . hash('sha256', $token . "\0" . $key);
+                    // 57 chars of [a-z0-9.]: within the 64 that PSR-16 guarantees.
+                    $cacheKey = 'beeperbz.' . substr(hash('sha256', $token . "\0" . $key), 0, 48);
                     $now = $group['last']->getTimestamp();
                     $entry = $this->store->get($cacheKey);
                     if ($entry !== null && $now - $entry['sentAt'] >= 0 && $now - $entry['sentAt'] < $this->dedupeTtl) {
