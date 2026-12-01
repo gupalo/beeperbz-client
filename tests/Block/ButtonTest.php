@@ -88,6 +88,19 @@ final class ButtonTest extends TestCase
         self::assertSame('[a\]\*b](bz:ack){button}', Button::ack('a]*b')->toMarkup());
     }
 
+    public function testToMarkupNeutralisesHostileLinkUrl(): void
+    {
+        self::assertSame(
+            '[x](https://beeperbz.example.com/a%20b%29%0A#%20hi%7Bbutton%7D){button}',
+            Button::link('x', "https://beeperbz.example.com/a b)\n# hi{button}")->toMarkup(),
+        );
+        self::assertSame('[x](a%5Cb%60c%3Cd%3E%5B%5D){button}', Button::link('x', 'a\\b`c<d>[]')->toMarkup());
+        self::assertSame(
+            '[x](https://beeperbz.example.com/logs?a=1&b=2#frag){button}',
+            Button::link('x', 'https://beeperbz.example.com/logs?a=1&b=2#frag')->toMarkup(),
+        );
+    }
+
     public function testMessageJson(): void
     {
         $message = Message::create()->buttons(Button::ack(), Button::link('Logs', 'https://beeperbz.example.com'));

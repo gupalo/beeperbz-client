@@ -73,10 +73,22 @@ final readonly class Button
         return $data;
     }
 
-    /** Rich-markup form: `[label](target){button}` or `{button primary}`. */
+    /**
+     * Rich-markup form: `[label](target){button}` or `{button primary}`.
+     *
+     * Link URLs are percent-encoded for control/space and markup delimiters
+     * `()[]{}<>\` and backtick, so untrusted URLs cannot inject markup; toArray() is unchanged.
+     */
     public function toMarkup(): string
     {
-        $target = $this->url ?? (string) $this->action;
+        $target = $this->url !== null
+            ? preg_replace_callback(
+                '/[\x00-\x20\x7F()\[\]{}<>\\\\`]/',
+                static fn (array $m): string => rawurlencode($m[0]),
+                $this->url,
+            )
+            : (string) $this->action;
+        \assert(\is_string($target));
         $style = $this->style !== null ? ' '.$this->style->value : '';
 
         return '['.Markup::escape($this->text).']('.$target.'){button'.$style.'}';
