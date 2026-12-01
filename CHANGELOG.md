@@ -6,6 +6,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.5] - 2026-12-01
+
+### Added
+- `Monolog\BeeperbzHandler` spam guard: identical records (channel, level, message template,
+  exception class and location) are grouped into one line with `(×N)`, and a group already sent
+  within `$dedupeTtl` seconds (default 300, `0` disables) is suppressed and counted, reported as
+  `(+S repeats suppressed)` on the next send. Optional PSR-16 `$cache` shares the window across
+  processes (approximate counts); fails open. `psr/simple-cache` stays optional (`suggest`).
+- `Message::fromThrowable(\Throwable, ?string $title = null)`: header, class/location/code fields,
+  trace section and `Caused by` lines for an exception.
+- `vendor/bin/beeperbz` command line: sends plain or rich text from arguments or stdin, configured by
+  `BEEPERBZ_URL` / `BEEPERBZ_TOKEN` or flags. Exit 0 sent, 1 failed, 2 usage.
+
 ## [1.4] - 2026-11-30
 
 ### Added

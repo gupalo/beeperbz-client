@@ -343,6 +343,111 @@ Behaviour:
   flush, so there is nothing to batch, and a deferred client would hold the message until someone
   calls `flush()`.
 
+#### Spam guard
+
+Repeats are grouped and, within a time window, suppressed, so a loop or 50 requests hitting the same
+error produce one chat message, not 50.
+
+- Records with the same channel, level, message template (before `{placeholders}` are filled in) and
+  exception class plus `file:line` are one group. The message shows one line per group with a `(×N)`
+  suffix. Grouping is always on; `Records` stays the total number of records.
+- A group already sent within `$dedupeTtl` seconds (default 300) is not sent again. Its repeats are
+  counted and reported on the next send after the window as `(+S repeats suppressed)`. If the error
+  never comes back, that count is never reported. If every group is suppressed, nothing is sent.
+- `dedupeTtl: 0` turns suppression off (grouping stays).
+- Suppression lives in the handler instance by default, so it only works inside one long-running
+  process. For PHP-FPM, pass any PSR-16 cache (`composer require psr/simple-cache` plus an
+  implementation) to share the window across requests. Keys are hashed with the token, so apps or
+  tokens sharing a cache never suppress each other, and the token is never stored.
+- Only the first `$maxRecords` distinct groups per flush are tracked; the rest are counted in
+  `+N more` and are not suppressed.
+- Counts across processes are approximate: PSR-16 get/set is not atomic, so concurrent processes can
+  under-count repeats.
+- A cache that throws or returns unexpected data is ignored: the record is sent as if there were no
+  cache.
+- A send counts as sent when `sendMessage()` returns. With a `DeferredBeeperbzClient` that only means
+  it was queued, so a later failure still starts a quiet window. Use a plain `BeeperbzClient` here.
+
+```php
+$logger->pushHandler(new BeeperbzHandler(
+    BeeperbzClient::create('https://beeperbz.example.com'),
+    'tXXXXXXXXX',
+    cache: $psr16Cache,
+    dedupeTtl: 600,
+));
+```
+
+Symfony: `cache.app` is a PSR-6 pool, so wrap it in `Symfony\Component\Cache\Psr16Cache` (from
+`symfony/cache`) and pass that as `$cache`:
+
+```yaml
+services:
+    app.beeperbz_cache:
+        class: Symfony\Component\Cache\Psr16Cache
+        arguments: ['@cache.app']
+
+    app.monolog.beeperbz_handler:
+        class: Gupalo\BeeperbzClient\Monolog\BeeperbzHandler
+        arguments:
+            $client: '@Gupalo\BeeperbzClient\BeeperbzClient'
+            $token: '%env(BEEPERBZ_ALERTS_TOKEN)%'
+            $cache: '@app.beeperbz_cache'
+            $dedupeTtl: 300
+```
+
+### Exception alerts
+
+`Message::fromThrowable()` turns an exception into a ready-made message, for a one-off `try/catch`:
+
+```php
+use Gupalo\BeeperbzClient\Message;
+
+try {
+    $importer->run();
+} catch (\Throwable $e) {
+    $client->sendMessage($token, Message::fromThrowable($e, 'Import failed'));
+    throw $e;
+}
+```
+
+The header is `$title`, or `ShortClass: message` (collapsed to one line, cut to 150 characters).
+Fields: `Exception` (class), `Location` (`file:line`) and `Code` when it is not 0. The section is a code
+block with the full message and the trace, capped at 15 lines plus `… N more frames`. Up to 3
+previous exceptions are listed as `Caused by:` lines. Text is scrubbed of invalid UTF-8 and each line
+is cut to 500 characters. Traces can contain file paths and argument values, so send them only to a
+chat your team may see.
+
+## Command line
+
+`vendor/bin/beeperbz` sends from cron, deploy scripts and CI, with no PHP code:
+
+```bash
+export BEEPERBZ_URL=https://beeperbz.example.com
+export BEEPERBZ_TOKEN=tXXXXXXXXX
+
+vendor/bin/beeperbz "deploy done"
+make test 2>&1 | tail -20 | vendor/bin/beeperbz --rich
+```
+
+| Option / variable        | Meaning                                                         |
+|--------------------------|-----------------------------------------------------------------|
+| `BEEPERBZ_URL`, `--url`  | server base URL (the flag wins)                                 |
+| `BEEPERBZ_TOKEN`, `--token` | token (the flag wins)                                        |
+| `--rich`                 | send as rich markup (`format=rich`)                             |
+| `--mrkdwn`               | rich markup with `InlineSyntax::Mrkdwn` (implies `--rich`)      |
+| `--timeout=SEC`          | positive number of seconds (default 15)                         |
+| `-h`, `--help`           | usage                                                           |
+
+The text is the arguments joined by a space. With no arguments, or a single `-`, it is read from
+standard input. Use `--` before text that starts with a dash.
+
+Set the token with `BEEPERBZ_TOKEN`. A `--token` value is visible to other users of the machine in
+`ps` output and is kept in your shell history, so avoid it on shared hosts.
+
+Exit codes: `0` sent, `1` the send failed (the message goes to stderr, without the token), `2` usage
+error (missing URL or token, empty text, unknown option, bad `--timeout`). Like the library, the CLI
+only learns that the server accepted the request, and it does not follow redirects.
+
 ## Testing your application
 
 Type-hint `BeeperbzClientInterface` and swap in a double from `Gupalo\BeeperbzClient\Testing`:

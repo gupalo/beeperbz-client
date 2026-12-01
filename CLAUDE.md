@@ -24,6 +24,9 @@ markup (`format=rich`) and structured JSON block messages. Public repository on 
 - `PendingSend` - handle from `sendAsync`/`sendRichAsync`/`sendMessageAsync`; `wait()` is idempotent, an unwaited one is checked in its destructor
 - `DeferredBeeperbzClient` - queues sends, `flush()` (and `reset()`) fires them concurrently and throws `DeferredSendException`; destructor flushes and swallows
 - `Monolog/BeeperbzHandler` - buffering handler, one summary message per flush/close/reset; the only place Monolog is referenced (`require-dev` + `suggest`)
+- `Internal/Text` - @internal text helpers (scrub, cap, fence, header) shared by `Message::fromThrowable()` and the Monolog handler
+- `Monolog/*DedupeStore` - @internal stores for the handler's repeat suppression: in-process array, or PSR-16 (`psr/simple-cache` is `require-dev` + `suggest`, referenced only in `src/Monolog/`); keys are `beeperbz.` + hash incl. the token
+- `Cli/Application` + `bin/beeperbz` - `run()` is testable with injected argv/env/streams/http; the bin is a thin wrapper; exit 0/1/2
 - `Exception/` - `BeeperbzException` > `TransportException` > `RateLimitedException` (429)
 
 ## Rules
