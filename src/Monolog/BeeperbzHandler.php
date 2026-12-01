@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gupalo\BeeperbzClient\Monolog;
 
 use Gupalo\BeeperbzClient\BeeperbzClientInterface;
+use Gupalo\BeeperbzClient\Internal\Text;
 use Gupalo\BeeperbzClient\Message;
 use Monolog\Handler\AbstractHandler;
 use Monolog\Level;
@@ -18,9 +19,6 @@ use Monolog\Processor\PsrLogMessageProcessor;
  */
 final class BeeperbzHandler extends AbstractHandler
 {
-    private const HEADER_MAX = 150;
-    private const LINE_MAX = 500;
-
     /** @var list<LogRecord> */
     private array $buffer = [];
     private int $total = 0;
@@ -129,41 +127,26 @@ final class BeeperbzHandler extends AbstractHandler
         }
         $levelName = strtoupper($highest->getName());
 
-        $header = $this->title !== null ? self::clean($this->title) : sprintf('%s: %s', $levelName, self::clean($records[0]->message));
-        $header = mb_substr(trim(preg_replace('/\s+/u', ' ', $header) ?? $header), 0, self::HEADER_MAX);
+        $header = Text::header($this->title ?? sprintf('%s: %s', $levelName, $records[0]->message));
 
         $lines = [];
         foreach ($records as $record) {
-            $lines[] = self::cap(sprintf('%s %s %s', $record->datetime->format('H:i:s'), strtoupper($record->level->getName()), self::clean($record->message)));
+            $lines[] = Text::cap(sprintf('%s %s %s', $record->datetime->format('H:i:s'), strtoupper($record->level->getName()), Text::clean($record->message)));
             $exception = $record->context['exception'] ?? null;
             if ($exception instanceof \Throwable) {
-                $lines[] = self::cap(self::clean($exception::class . ': ' . $exception->getMessage()));
+                $lines[] = Text::cap(Text::clean($exception::class . ': ' . $exception->getMessage()));
             }
         }
-        // The server has no escape syntax; a fenced block is kept verbatim, so only the fence needs guarding.
-        $body = str_replace('```', "'''", implode("\n", $lines));
 
         $message = Message::create()
             ->header($header)
-            ->fields(['Channel' => self::clean($records[0]->channel), 'Level' => $levelName, 'Records' => $total])
-            ->section("```\n" . $body . "\n```");
+            ->fields(['Channel' => Text::clean($records[0]->channel), 'Level' => $levelName, 'Records' => $total])
+            ->section(Text::fence(implode("\n", $lines)));
 
         if ($total > count($records)) {
             $message = $message->context(sprintf('+%d more', $total - count($records)));
         }
 
         return $message->fallbackText($header);
-    }
-
-    /** Replaces invalid UTF-8, which would make preg_replace() fail and the JSON payload unencodable. */
-    private static function clean(string $s): string
-    {
-        return mb_scrub($s, 'UTF-8');
-    }
-
-    /** Caps one record entry so a few huge records cannot push the message past server limits. */
-    private static function cap(string $s): string
-    {
-        return mb_strlen($s) > self::LINE_MAX ? mb_substr($s, 0, self::LINE_MAX - 1) . '…' : $s;
     }
 }
