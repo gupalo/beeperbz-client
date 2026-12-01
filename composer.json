@@ -29,6 +29,9 @@
         "monolog/monolog": "^3.0, for Monolog\\BeeperbzHandler (log alerts to chat)",
         "psr/simple-cache": "^3.0, for sharing Monolog\\BeeperbzHandler repeat suppression across processes"
     },
+    "bin": [
+        "bin/beeperbz"
+    ],
     "autoload": {
         "psr-4": {
             "Gupalo\\BeeperbzClient\\": "src/"

@@ -1,0 +1,21 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use Gupalo\BeeperbzClient\Cli\Application;
+
+foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+if (!class_exists(Application::class)) {
+    fwrite(STDERR, "beeperbz: composer autoloader not found; run composer install\n");
+    exit(2);
+}
+
+/** @var list<string> $argv */
+exit((new Application())->run($argv, getenv(), STDIN, STDOUT, STDERR));
