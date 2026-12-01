@@ -36,6 +36,7 @@ markup (`format=rich`) and structured JSON block messages. Public repository on 
 - Redirects are never followed; only 2xx is accepted.
 - The client does not clamp or validate content; the server does.
 - Small repo: commit directly to `main`.
+- Versions are `MAJOR.MINOR` only: every release, including fix-only ones, bumps the minor (1.5, 1.6, … 1.10, 1.11). Never tag a patch version such as `1.5.1`; use the same number in the CHANGELOG heading and commit message.
 
 ## Code style
 
