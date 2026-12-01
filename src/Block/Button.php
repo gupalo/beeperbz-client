@@ -5,29 +5,85 @@ declare(strict_types=1);
 namespace Gupalo\BeeperbzClient\Block;
 
 use Gupalo\BeeperbzClient\ButtonStyle;
+use Gupalo\BeeperbzClient\Markup;
+use Gupalo\BeeperbzClient\SnoozePeriod;
 
 final readonly class Button
 {
     private function __construct(
         private string $text,
-        private string $url,
+        private ?string $url,
+        private ?string $action,
         private ?ButtonStyle $style,
     ) {
     }
 
     public static function link(string $text, string $url, ?ButtonStyle $style = null): self
     {
-        return new self($text, $url, $style);
+        return new self($text, $url, null, $style);
+    }
+
+    /** Acknowledge the alert (`bz:ack`). */
+    public static function ack(string $text = 'Ack', ?ButtonStyle $style = null): self
+    {
+        return new self(self::label($text, 'Ack'), null, 'bz:ack', $style);
+    }
+
+    /** Snooze the alert for the given period (`bz:snooze:1h` / `bz:snooze:24h`). */
+    public static function snooze(SnoozePeriod $period, ?string $text = null, ?ButtonStyle $style = null): self
+    {
+        return new self(self::label($text ?? '', 'Snooze '.$period->value), null, 'bz:snooze:'.$period->value, $style);
+    }
+
+    /**
+     * Reply to the alert (`bz:reply`). Slack only: dropped on Telegram.
+     */
+    public static function reply(string $text = 'Reply', ?ButtonStyle $style = null): self
+    {
+        return new self(self::label($text, 'Reply'), null, 'bz:reply', $style);
+    }
+
+    /**
+     * Application action (`app:{payload}`); the label defaults to the payload.
+     *
+     * @throws \InvalidArgumentException when the payload is not 1-64 chars of A-Z a-z 0-9 . _ : -
+     */
+    public static function app(string $text, string $payload, ?ButtonStyle $style = null): self
+    {
+        if (preg_match('/^[A-Za-z0-9._:-]{1,64}$/D', $payload) !== 1) {
+            throw new \InvalidArgumentException('Invalid app action payload: expected 1-64 chars of A-Z a-z 0-9 . _ : -');
+        }
+
+        return new self(self::label($text, $payload), null, 'app:'.$payload, $style);
     }
 
     /** @return array<string, string> */
     public function toArray(): array
     {
-        $data = ['text' => $this->text, 'url' => $this->url];
+        $data = ['text' => $this->text];
+        if ($this->url !== null) {
+            $data['url'] = $this->url;
+        } else {
+            $data['action'] = (string) $this->action;
+        }
         if ($this->style !== null) {
             $data['style'] = $this->style->value;
         }
 
         return $data;
+    }
+
+    /** Rich-markup form: `[label](target){button}` or `{button primary}`. */
+    public function toMarkup(): string
+    {
+        $target = $this->url ?? (string) $this->action;
+        $style = $this->style !== null ? ' '.$this->style->value : '';
+
+        return '['.Markup::escape($this->text).']('.$target.'){button'.$style.'}';
+    }
+
+    private static function label(string $text, string $default): string
+    {
+        return trim($text) === '' ? $default : $text;
     }
 }
