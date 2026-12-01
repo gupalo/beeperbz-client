@@ -118,11 +118,16 @@ final class BeeperbzHandler extends AbstractHandler
                 $group['suppressed'] = $suppressed;
                 $sent[] = $group;
             }
-            if ($sent === []) {
+            if ($sent === [] && $overflow <= 0) {
                 return;
             }
 
-            $this->client->sendMessage($token, $this->buildMessage($sent, $overflow));
+            // Overflow records are never silently dropped: if every shown group is suppressed, the
+            // overflow still goes out on its own (the new error could be among it).
+            $message = $sent === []
+                ? $this->buildOverflowMessage($groups[array_key_first($groups)]['record'], $overflow)
+                : $this->buildMessage($sent, $overflow);
+            $this->client->sendMessage($token, $message);
 
             // Only a send that returned starts a quiet window.
             foreach ($sent as $group) {
@@ -174,6 +179,18 @@ final class BeeperbzHandler extends AbstractHandler
             : ['', ''];
 
         return implode('|', [$record->channel, strtoupper($record->level->getName()), $record->message, ...$location]);
+    }
+
+    /** Only overflow is left to report: header, Channel, Records and a `+N more` context, no section. */
+    private function buildOverflowMessage(LogRecord $first, int $overflow): Message
+    {
+        $header = Text::header($this->title ?? sprintf('%d more log records', $overflow));
+
+        return Message::create()
+            ->header($header)
+            ->fields(['Channel' => Text::clean($first->channel), 'Records' => $overflow])
+            ->context(sprintf('+%d more', $overflow))
+            ->fallbackText($header);
     }
 
     /** @param non-empty-list<array{record: LogRecord, count: int, suppressed: int}> $groups */

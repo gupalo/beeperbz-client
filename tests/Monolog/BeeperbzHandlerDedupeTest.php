@@ -121,6 +121,24 @@ final class BeeperbzHandlerDedupeTest extends TestCase
         self::assertSame('+1 more', $this->blocks('context')[0]['text']);
     }
 
+    public function testOverflowIsReportedWhenEveryShownGroupIsSuppressed(): void
+    {
+        $handler = $this->handler(maxRecords: 1);
+        $handler->handle($this->record('a'));
+        $handler->flush();
+        self::assertCount(1, $this->client->getSent());
+
+        $handler->handle($this->record('a', '2026-01-02 10:01:00'));
+        $handler->handle($this->record('b', '2026-01-02 10:01:00'));
+        $handler->flush();
+
+        self::assertCount(2, $this->client->getSent());
+        self::assertSame('1 more log records', $this->blocks('header', 1)[0]['text']);
+        self::assertSame(['Channel' => 'app', 'Records' => 1], $this->fields(1));
+        self::assertCount(0, $this->blocks('section', 1));
+        self::assertSame('+1 more', $this->blocks('context', 1)[0]['text']);
+    }
+
     public function testSuppressedWithinTtlInProcess(): void
     {
         $handler = $this->handler();

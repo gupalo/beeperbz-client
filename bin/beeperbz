@@ -5,7 +5,11 @@ declare(strict_types=1);
 
 use Gupalo\BeeperbzClient\Cli\Application;
 
-foreach ([__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'] as $autoload) {
+$candidates = [__DIR__ . '/../vendor/autoload.php', __DIR__ . '/../../../autoload.php'];
+if (isset($GLOBALS['_composer_autoload_path']) && is_string($GLOBALS['_composer_autoload_path'])) {
+    array_unshift($candidates, $GLOBALS['_composer_autoload_path']);
+}
+foreach ($candidates as $autoload) {
     if (is_file($autoload)) {
         require $autoload;
         break;

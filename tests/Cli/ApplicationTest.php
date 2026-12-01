@@ -126,6 +126,20 @@ final class ApplicationTest extends TestCase
         }
     }
 
+    public function testUnknownOptionNeverEchoesAGluedTokenOrValue(): void
+    {
+        [$code, , $err] = $this->invoke(['beeperbz', '-tXXXXXXXXX', 'x']);
+        self::assertSame(2, $code);
+        self::assertStringContainsString('unknown option "-t"', $err);
+        self::assertStringNotContainsString('XXXXXXXXX', $err);
+
+        [$code, , $err] = $this->invoke(['beeperbz', '--tokne=tXXXXXXXXX', 'x']);
+        self::assertSame(2, $code);
+        self::assertStringContainsString('--tokne', $err);
+        self::assertStringNotContainsString('tXXXXXXXXX', $err);
+        self::assertCount(0, $this->requests);
+    }
+
     public function testValidTimeoutIsAccepted(): void
     {
         [$code] = $this->invoke(['beeperbz', '--timeout=2.5', 'hi']);

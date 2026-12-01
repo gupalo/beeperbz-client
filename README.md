@@ -350,7 +350,7 @@ error produce one chat message, not 50.
 
 - Records with the same channel, level, message template (before `{placeholders}` are filled in) and
   exception class plus `file:line` are one group. The message shows one line per group with a `(×N)`
-  suffix. Grouping is always on; `Records` stays the total number of records.
+  suffix. Grouping is always on. `Records` is the number of records in the message (suppressed repeats are not counted). Grouping uses the message as the handler receives it: a logger-level `PsrLogMessageProcessor` interpolates earlier, so `{id}` variants then become separate groups.
 - A group already sent within `$dedupeTtl` seconds (default 300) is not sent again. Its repeats are
   counted and reported on the next send after the window as `(+S repeats suppressed)`. If the error
   never comes back, that count is never reported. If every group is suppressed, nothing is sent.

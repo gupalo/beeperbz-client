@@ -78,7 +78,8 @@ final class Application
                 continue;
             }
 
-            $name = $arg;
+            // Never echo more than the option name: a value (or a token glued to a short option) stays out of the output.
+            $name = str_starts_with($arg, '--') ? $arg : substr($arg, 0, 2);
             $value = null;
             if (str_starts_with($arg, '--') && ($eq = strpos($arg, '=')) !== false) {
                 $name = substr($arg, 0, $eq);
@@ -116,6 +117,9 @@ final class Application
             return $this->usageError($stderr, 'no token: set BEEPERBZ_TOKEN or pass --token');
         }
 
+        if ($words === [] && stream_isatty($stdin)) {
+            return $this->usageError($stderr, 'no message: pass TEXT or pipe it on standard input');
+        }
         if ($words === [] || $words === ['-']) {
             $text = (string)stream_get_contents($stdin);
             if (str_ends_with($text, "\n")) {
