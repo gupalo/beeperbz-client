@@ -125,8 +125,7 @@ Use `->inline(InlineSyntax::Mrkdwn)` to switch inline syntax.
 
 #### Action buttons
 
-Besides link buttons, a button can carry an action. Needs a beeperbz server with action buttons
-(gupalo/beeperbz PR #17).
+Besides link buttons, a button can carry an action. Needs a beeperbz server with action-button support.
 
 ```php
 use Gupalo\BeeperbzClient\Block\Button;
@@ -164,7 +163,12 @@ the beeperbz admin (see [Handling app callbacks](#handling-app-callbacks)).
 
 For `sendRich`, `Button::toMarkup()` gives the rich-markup form, such as `[Ack](bz:ack){button}` or
 `[Restart worker](app:restart:worker-1){button danger}`. Link URLs are percent-encoded for markup
-delimiters.
+delimiters, and whitespace in the label (newlines included) collapses to one space. The label escaping
+assumes `InlineSyntax::Markdown` (the default); with `Mrkdwn` the server keeps the backslashes.
+
+Labels sent via rich markup (`toMarkup()`/`sendRich`) may arrive in the callback `label` with backslash
+escapes on current servers; JSON messages (`sendMessage`) deliver the label as written. Prefer the JSON
+builder when the label matters.
 
 ### Async sending
 
@@ -470,7 +474,7 @@ chat your team may see.
 
 ### Handling app callbacks
 
-A click on an `Button::app()` button makes the server POST JSON to the callback URL of the token.
+A click on a `Button::app()` button makes the server POST JSON to the callback URL of the token.
 Verify it with `CallbackVerifier` and the secret from the beeperbz admin (Tokens, edit, Callback; the
 secret can be regenerated there). Plain PHP, no framework:
 
@@ -478,6 +482,7 @@ secret can be regenerated there). Plain PHP, no framework:
 use Gupalo\BeeperbzClient\Callback\ActionCallback;
 use Gupalo\BeeperbzClient\Callback\CallbackVerifier;
 use Gupalo\BeeperbzClient\Callback\InvalidCallbackException;
+use Gupalo\BeeperbzClient\Markup;
 
 $verifier = new CallbackVerifier((string) getenv('BEEPERBZ_CALLBACK_SECRET')); // e.g. sXXXXXXXXX
 
@@ -497,7 +502,7 @@ if ($callback->action === 'restart:worker-1') {
 }
 
 header('Content-Type: application/json');
-echo ActionCallback::reply('Restarted by '.$callback->userName);
+echo ActionCallback::reply('Restarted by '.Markup::escape($callback->userName));
 ```
 
 `parse()` returns an `ActionCallback` with `action` (the payload), `label`, `messageId`, `messageText`,
@@ -510,10 +515,12 @@ timestamp must be within `$tolerance` seconds (default 300) of now. The construc
 
 Delivery contract:
 
-- One POST per decisive click, 10 s timeout, never retried: keep the handler fast and idempotent.
+- One POST per `app:` click that takes the decision (the first decisive click; Ack is decisive but sends nothing), 10 s timeout, never retried: keep the handler fast and idempotent.
 - Redirects are not followed.
 - Any 2xx marks the action done. An optional reply body, `{"text":"..."}` (`application/json`) or
   `text/plain`, is trimmed, cut to 300 characters, may use inline Markdown and replaces the status line.
+  The reply is rendered as inline Markdown: escape untrusted parts (such as the user's display name)
+  with `Markup::escape()`.
 - A non-2xx, a timeout or no response is shown as `outcome unknown (...)` and is final. If the URL is
   unreachable, the buttons come back.
 

@@ -125,6 +125,7 @@ final class CallbackVerifierTest extends TestCase
 
     public function testParseStaleWithBadSignatureReportsSignature(): void
     {
+        $this->expectException(InvalidCallbackException::class);
         $this->expectExceptionMessage('invalid signature');
         $this->verifier()->parse(ActionCallbackTest::BODY, self::TS, 'v1=bad', self::NOW + 301);
     }
@@ -132,6 +133,7 @@ final class CallbackVerifierTest extends TestCase
     public function testParseMalformedBodyAfterValidSignature(): void
     {
         $b = '{"type":"other"}';
+        $this->expectException(InvalidCallbackException::class);
         $this->expectExceptionMessage('malformed body: type');
         $this->verifier()->parse($b, self::TS, self::sign($b), self::NOW);
     }

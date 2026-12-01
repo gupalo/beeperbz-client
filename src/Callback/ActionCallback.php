@@ -4,7 +4,14 @@ declare(strict_types=1);
 
 namespace Gupalo\BeeperbzClient\Callback;
 
-/** A verified-or-not app action click as POSTed by the beeperbz server. Unknown JSON fields are ignored. */
+/**
+ * An app action click as POSTed by the server. Get it from `CallbackVerifier::parse()` to have it
+ * verified; `fromJson()` alone does not verify. Unknown JSON fields are ignored.
+ *
+ * Labels sent via rich markup (`toMarkup()`/`sendRich`) may arrive in `label` with backslash escapes on
+ * current servers; JSON messages (`sendMessage`) deliver the label as written. Prefer the JSON builder
+ * when the label matters.
+ */
 final readonly class ActionCallback
 {
     public function __construct(
@@ -56,7 +63,11 @@ final readonly class ActionCallback
         );
     }
 
-    /** JSON body for the callback response (Content-Type: application/json, any 2xx). */
+    /**
+     * JSON body for the callback response (Content-Type: application/json, any 2xx).
+     *
+     * @throws \JsonException on invalid UTF-8
+     */
     public static function reply(string $text): string
     {
         return json_encode(['text' => $text], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

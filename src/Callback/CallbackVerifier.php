@@ -24,13 +24,13 @@ final class CallbackVerifier
         $this->secret = new \SensitiveParameterValue($secret);
     }
 
-    public function verify(string $rawBody, ?string $timestamp, ?string $signature, ?int $now = null): bool
+    public function verify(string $rawBody, ?string $timestamp, #[\SensitiveParameter] ?string $signature, ?int $now = null): bool
     {
         return $this->check($rawBody, $timestamp, $signature, $now) === null;
     }
 
     /** @throws InvalidCallbackException */
-    public function parse(string $rawBody, ?string $timestamp, ?string $signature, ?int $now = null): ActionCallback
+    public function parse(string $rawBody, ?string $timestamp, #[\SensitiveParameter] ?string $signature, ?int $now = null): ActionCallback
     {
         $failure = $this->check($rawBody, $timestamp, $signature, $now);
         if ($failure !== null) {

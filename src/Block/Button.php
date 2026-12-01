@@ -78,6 +78,8 @@ final readonly class Button
      *
      * Link URLs are percent-encoded for control/space and markup delimiters
      * `()[]{}<>\` and backtick, so untrusted URLs cannot inject markup; toArray() is unchanged.
+     * Whitespace runs in the label (newlines included) collapse to one space. The label escaping
+     * assumes `InlineSyntax::Markdown` (the default); with `Mrkdwn` the server keeps the backslashes.
      */
     public function toMarkup(): string
     {
@@ -91,7 +93,11 @@ final readonly class Button
         \assert(\is_string($target));
         $style = $this->style !== null ? ' '.$this->style->value : '';
 
-        return '['.Markup::escape($this->text).']('.$target.'){button'.$style.'}';
+        $label = preg_replace('/\s+/u', ' ', $this->text)
+            ?? preg_replace('/\s+/u', ' ', mb_scrub($this->text))
+            ?? $this->text;
+
+        return '['.Markup::escape($label).']('.$target.'){button'.$style.'}';
     }
 
     private static function label(string $text, string $default): string

@@ -16,7 +16,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - `Callback\CallbackVerifier` and `Callback\ActionCallback`: verify the HMAC-SHA256 signature and
   timestamp of an app action callback, parse its JSON body, and build the reply body. Failures throw
   `Callback\InvalidCallbackException`.
-- Requires a beeperbz server with action buttons (gupalo/beeperbz PR #17).
+- Requires a beeperbz server with action-button support.
 
 ## [1.6] - 2026-12-01
 

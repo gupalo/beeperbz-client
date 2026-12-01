@@ -88,6 +88,12 @@ final class ButtonTest extends TestCase
         self::assertSame('[a\]\*b](bz:ack){button}', Button::ack('a]*b')->toMarkup());
     }
 
+    public function testToMarkupCollapsesLabelWhitespace(): void
+    {
+        self::assertSame('[a b c](bz:ack){button}', Button::ack("a\nb \r\n\t c")->toMarkup());
+        self::assertStringContainsString('(bz:ack)', Button::ack("bad\xFF\nlabel")->toMarkup());
+    }
+
     public function testToMarkupNeutralisesHostileLinkUrl(): void
     {
         self::assertSame(
